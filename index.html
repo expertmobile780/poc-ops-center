@@ -796,7 +796,7 @@ async function initDb(){
   claude.use("downloads").then(d=>{S.dl=d}).catch(()=>{});
   if(user){S.me=await user.me();}
   if(!db){S.noDb=true;S.ready.c=S.ready.s=true;S.role=S.me&&S.me.isOwner?"admin":null;S.gateChecked=true;render();return}
-  db.doc("access/roles").onSnapshot(s=>{S.roles=(s.exists&&s.data().users)||{};S.invites=(s.exists&&s.data().invites)||{};resolveRole();},()=>{S.roles={};resolveRole()});
+  db.doc("access/supers").onSnapshot(s=>{S.supers=(s.exists&&s.data().users)||{};if(S.role&&typeof render==="function")render(true)},()=>{S.supers={}});db.doc("access/roles").onSnapshot(s=>{S.roles=(s.exists&&s.data().users)||{};S.invites=(s.exists&&s.data().invites)||{};resolveRole();},()=>{S.roles={};resolveRole()});
   db.doc("settings/main").onSnapshot(s=>{S.settings=s.exists?s.data():{};let own=null;try{own=localStorage.getItem("poc-theme")}catch(_){}if(!own&&(S.settings.defaultTheme==="dark"||S.settings.defaultTheme==="light")&&document.documentElement.getAttribute("data-theme")!==S.settings.defaultTheme)setTheme(S.settings.defaultTheme);paintLogo();rebuild()},()=>{});
   db.collection("actions").limit(5000).onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=d.data();S.actions=o;if(S.model)rebuild()},()=>{});
   db.collection("companies").limit(1000).onSnapshot(snap=>{S.companies=snap.docs.map(d=>d.data()).filter(Boolean);S.ready.c=true;rebuild()},e=>{S.ready.c=true;S.dbErr=e&&e.code;render()});
@@ -817,7 +817,7 @@ let rebuildT;
 function rebuild(){clearTimeout(rebuildT);rebuildT=setTimeout(()=>{if(!S.ready.c||!S.ready.s||!S.gateChecked||!S.role){render();return}S.model=buildModel();renderFresh();buildRail();render(true)},120)}
 async function paintMe(){
   const box=$("#me");const me=S.me;if(!me){box.hidden=true;return}
-  box.hidden=false;box.replaceChildren(el("img",{src:me.avatarUrl,alt:""}),el("div",{},el("b",{text:me.name||"Signed in"}),el("span",{text:me.isOwner?"super admin":S.role?(S.role+(S.agent?" · "+S.agent:"")):"no access"})));
+  box.hidden=false;box.replaceChildren(el("img",{src:me.avatarUrl,alt:""}),el("div",{},el("b",{text:me.name||"Signed in"}),el("span",{text:(me.isOwner||isSuperMe())?"super admin":S.role?(S.role+(S.agent?" · "+S.agent:"")):"no access"})));
 }
 
 /* ---- editable header title + subtitle (Admin → Branding) ---- */
@@ -1895,7 +1895,7 @@ VIEWS.users=v=>{
   const perms=JSON.parse(JSON.stringify(ST.perms||{}));const val=(r,k)=>(perms[r]&&k in perms[r])?perms[r][k]:!!(PERM_DEF[r]||{})[k];
   v.append(el("div",{class:"card mt"},el("h3",{text:"What each role can do"}),el("div",{class:"tbl-wrap",style:"max-height:none"},el("table",{},el("thead",{},el("tr",{},el("th",{text:"Role"}),PERM_LABEL.map(([,l])=>el("th",{text:l})),el("th",{text:"Sees"}))),
     el("tbody",{},el("tr",{},el("td",{},el("b",{text:"admin"})),PERM_LABEL.map(()=>el("td",{text:"✓"})),el("td",{class:"hint",text:"Everything"})),
-      ["manager","viewer","agent"].map(r=>el("tr",{},el("td",{},el("b",{text:r})),PERM_LABEL.map(([k])=>el("td",{},el("label",{class:"tg",style:"padding:4px;background:none;border:0"},el("input",{type:"checkbox",checked:val(r,k)?true:null,onchange:e=>{perms[r]=Object.assign({},perms[r],{[k]:e.target.checked});saveSettings({perms});logAct("permissions",`${r}: ${k} ${e.target.checked?"on":"off"}`)}}),el("span",{class:"knob"})))),el("td",{class:"hint",text:r==="agent"?"Own agent's companies":"All companies"}))))))));
+      ["manager","viewer","agent"].map(r=>el("tr",{},el("td",{},el("b",{text:r})),PERM_LABEL.map(([k])=>el("td",{},el("label",{class:"tg",style:"padding:4px;background:none;border:0"},el("input",{type:"checkbox",disabled:!isSuperMe()||null,title:isSuperMe()?"":"Only a super admin can change this",checked:val(r,k)?true:null,onchange:e=>{perms[r]=Object.assign({},perms[r],{[k]:e.target.checked});saveSettings({perms});logAct("permissions",`${r}: ${k} ${e.target.checked?"on":"off"}`)}}),el("span",{class:"knob"})))),el("td",{class:"hint",text:r==="agent"?"Own agent's companies":"All companies"}))))))));
   // legacy settings & logo remain in Admin
 };
 
@@ -2760,7 +2760,7 @@ VIEWS.users=v=>{
   qi.addEventListener("input",async()=>{const q=qi.value.trim();if(!q||EM.test(q)||!S.user){res.hidden=true;return}const hits=await S.user.search(q);
     res.replaceChildren(...(hits.length?hits.map(h=>{const has=roles[h.id]&&!roles[h.id].fromInvite;return el("button",{disabled:has||null,onclick:()=>{if(!pick.some(p=>p.id===h.id))pick.push({id:h.id,name:h.name,email:(h.email||"").toLowerCase()||null});qi.value="";res.hidden=true;drawChips();qi.focus()}},el("img",{src:h.avatarUrl,alt:"",style:"width:24px;height:24px;border-radius:50%"}),el("span",{text:h.name+(h.email?" · "+h.email:"")}),el("small",{text:has?"already has access":"Add"}))}):[el("div",{class:"hint",style:"padding:8px",text:isSite()?"Nobody with that name has signed in yet. Type their email instead — they get access the first time they sign in.":"No match. Ask them to open this page once, then search again."})]));res.hidden=false});
   const rp=el("div",{class:"rolepick"});const agSel=el("select",{class:"inp",onchange:e=>{agent=e.target.value}},agents.map(a=>el("option",{value:a},a)));const agWrap=el("label",{class:"hint",hidden:true},"Agent ",agSel);
-  const drawRoles=()=>{rp.replaceChildren(...ROLE_ORDER.map(r=>el("button",{type:"button",class:"rolec"+(role===r?" on":""),onclick:()=>{role=r;agWrap.hidden=r!=="agent";drawRoles();drawChips()}},el("b",{text:ROLE_TITLE[r]}),el("small",{text:ROLE_INFO[r]}),el("div",{class:"can"},el("span",{text:"view"}),...PERM_LABEL.map(([k,l])=>el("span",{class:permOf(r,k)?"":"no",text:({act:"actions",bulk:"bulk",export:"download",fleet:"fleet maps"})[k]||l.toLowerCase()})),r==="admin"?el("span",{text:"users & settings"}):null))))};
+  const drawRoles=()=>{rp.replaceChildren(...ROLE_ORDER.filter(r=>r!=="admin"||isSuperMe()).map(r=>el("button",{type:"button",class:"rolec"+(role===r?" on":""),onclick:()=>{role=r;agWrap.hidden=r!=="agent";drawRoles();drawChips()}},el("b",{text:ROLE_TITLE[r]}),el("small",{text:ROLE_INFO[r]}),el("div",{class:"can"},el("span",{text:"view"}),...PERM_LABEL.map(([k,l])=>el("span",{class:permOf(r,k)?"":"no",text:({act:"actions",bulk:"bulk",export:"download",fleet:"fleet maps"})[k]||l.toLowerCase()})),r==="admin"?el("span",{text:"users & settings"}):null))))};
   const dIn=el("input",{class:"inp",type:"date","aria-label":"Access until",onchange:e=>{until=e.target.value;qs.querySelectorAll(".chipbtn").forEach(b=>b.classList.remove("on"))}});
   const plus=n=>{const d=new Date(Date.now()+n*DAY);return d.toISOString().slice(0,10)};
   const qs=el("div",{class:"quick"},el("span",{class:"hint",text:"Access ends:"}),...[["No end",""],["30 days",30],["90 days",90],["1 year",365]].map(([l,n],i)=>el("button",{class:"chipbtn"+(i===0?" on":""),onclick:e=>{until=n===""?"":plus(n);dIn.value=until;qs.querySelectorAll(".chipbtn").forEach(b=>b.classList.remove("on"));e.currentTarget.classList.add("on")}},l)),dIn);
@@ -2800,7 +2800,7 @@ VIEWS.users=v=>{
   const fr=el("select",{class:"inp"},el("option",{value:""},"Everyone"),el("option",{value:"am"},"Admins & managers"),el("option",{value:"va"},"Viewers & agents"),ROLE_ORDER.map(r=>el("option",{value:"r:"+r},ROLE_TITLE[r]+"s")),el("option",{value:"blocked"},"Blocked"),el("option",{value:"soon"},"Access ending ≤ 14 days"),el("option",{value:"expired"},"Access expired"),el("option",{value:"idle"},"Not seen for 60+ days"));
   const bulk=el("div",{class:"bulkbar",hidden:true});let pres={},ps={};
   const upd=(id,patch,what)=>{roles[id]=Object.assign({},roles[id],patch);saveRoles(roles,true);toast("Saved");if(what)logAct("access",what)};
-  const drawBulk=()=>{bulk.hidden=!sel.size;if(!sel.size)return;const nm=[...sel];const rs=el("select",{class:"inp"},el("option",{value:""},"Change role to…"),ROLE_ORDER.map(r=>el("option",{value:r},ROLE_TITLE[r])));const dd=el("input",{class:"inp",type:"date"});
+  const drawBulk=()=>{bulk.hidden=!sel.size;if(!sel.size)return;const nm=[...sel];const rs=el("select",{class:"inp"},el("option",{value:""},"Change role to…"),ROLE_ORDER.filter(r=>r!=="admin"||isSuperMe()).map(r=>el("option",{value:r},ROLE_TITLE[r])));const dd=el("input",{class:"inp",type:"date"});
     const apply=(patch,what)=>{for(const id of nm)roles[id]=Object.assign({},roles[id],patch);saveRoles(roles,true);logAct("access",`${what} for ${nm.length} people`);toast(`${what} · ${nm.length} people`);sel.clear();draw()};
     bulk.replaceChildren(el("b",{text:`${sel.size} selected`}),rs,el("button",{class:"btn sm",onclick:()=>{if(rs.value){if(rs.value==="admin"&&!confirm("Make all selected people admins?"))return;apply({role:rs.value},"Role → "+rs.value)}}},"Apply"),
       el("span",{class:"hint",text:"End access on"}),dd,el("button",{class:"btn sm",onclick:()=>apply({until:dd.value||null},dd.value?"Access until "+dd.value:"No end date")},"Set"),
@@ -2812,7 +2812,7 @@ VIEWS.users=v=>{
     let c;const dirty=()=>{const ch=["label","role","agent","until","note"].some(k=>(ed[k]||"")!==(u[k]||""));saveB.disabled=!ch||null;cancelB.hidden=!ch;stat.textContent=ch?"You have unsaved changes":"";c&&c.classList.toggle("dirty",ch)};
     const set=(k,val)=>{ed[k]=val;dirty()};
     const agSel=el("select",{disabled:ed.role!=="agent"||null,onchange:e=>set("agent",e.target.value)},el("option",{value:""},"—"),agents.map(a=>el("option",{value:a,selected:ed.agent===a},a)));
-    const roleSel=el("select",{onchange:e=>{set("role",e.target.value);agSel.disabled=e.target.value!=="agent"||null}},ROLE_ORDER.map(r=>el("option",{value:r,selected:ed.role===r},ROLE_TITLE[r])));
+    const roleSel=el("select",{onchange:e=>{set("role",e.target.value);agSel.disabled=e.target.value!=="agent"||null}},ROLE_ORDER.filter(r=>r!=="admin"||isSuperMe()||ed.role==="admin").map(r=>el("option",{value:r,selected:ed.role===r},ROLE_TITLE[r])));
     const dIn=el("input",{type:"date",value:ed.until||""});const uq=el("div",{class:"quick",style:"margin-top:4px"});
     const markU=()=>uq.querySelectorAll(".chipbtn").forEach(b=>b.classList.toggle("on",b.dataset.n==="0"?!ed.until:false));
     dIn.onchange=e=>{set("until",e.target.value||null);markU()};
@@ -2830,7 +2830,7 @@ VIEWS.users=v=>{
         el("button",{class:"btn sm",onclick:()=>startPreview(u.role==="admin"?"manager":u.role,u.agent)},icon("eye"),"See what they see"),
         mail?el("button",{class:"btn sm",onclick:()=>copyText(inviteText({email:mail,name:nm},u))},icon("copy"),"Copy welcome message"):null,
         el("button",{class:"btn sm",onclick:()=>{if(confirm(`Remove ${nm}'s access?`)){delete roles[id];saveRoles(roles,true);logAct("access","Removed "+nm);ids.splice(ids.indexOf(id),1);draw()}}},"Remove"),el("span",{class:"hint",text:ROLE_INFO[u.role]||""})));
-    return c};
+    superGuard(c,id,u);return c};
   const showList=f=>{fr.value=f;draw();const lc=list.closest(".card");if(lc)lc.scrollIntoView({behavior:"smooth",block:"start"})};
   const draw=()=>{const q=fq.value.toLowerCase(),f=fr.value;
     const shown=ids.filter(id=>roles[id]).filter(id=>{const u=roles[id],p=ps[id]||{};const seen=pres[id]&&pres[id].at;
@@ -2849,7 +2849,7 @@ VIEWS.users=v=>{
   v.append(el("div",{class:"grid g2 mt"},
     el("div",{class:"card"},el("h3",{text:"What each role can do"}),el("div",{class:"tbl-wrap",style:"max-height:none"},el("table",{},el("thead",{},el("tr",{},el("th",{text:"Role"}),PERM_LABEL.map(([,l])=>el("th",{text:l})),el("th",{text:"Sees"}))),
       el("tbody",{},el("tr",{},el("td",{},el("b",{text:"admin"})),PERM_LABEL.map(()=>el("td",{text:"✓"})),el("td",{class:"hint",text:"Everything"})),
-        ["manager","viewer","agent"].map(r=>el("tr",{},el("td",{},el("b",{text:r})),PERM_LABEL.map(([k])=>el("td",{},el("label",{class:"tg",style:"padding:4px;background:none;border:0"},el("input",{type:"checkbox",checked:val(r,k)?true:null,onchange:e=>{perms[r]=Object.assign({},perms[r],{[k]:e.target.checked});saveSettings({perms});logAct("permissions",`${r}: ${k} ${e.target.checked?"on":"off"}`)}}),el("span",{class:"knob"})))),el("td",{class:"hint",text:r==="agent"?"Own agent's companies":"All companies"})))))),
+        ["manager","viewer","agent"].map(r=>el("tr",{},el("td",{},el("b",{text:r})),PERM_LABEL.map(([k])=>el("td",{},el("label",{class:"tg",style:"padding:4px;background:none;border:0"},el("input",{type:"checkbox",disabled:!isSuperMe()||null,title:isSuperMe()?"":"Only a super admin can change this",checked:val(r,k)?true:null,onchange:e=>{perms[r]=Object.assign({},perms[r],{[k]:e.target.checked});saveSettings({perms});logAct("permissions",`${r}: ${k} ${e.target.checked?"on":"off"}`)}}),el("span",{class:"knob"})))),el("td",{class:"hint",text:r==="agent"?"Own agent's companies":"All companies"})))))),
       el("p",{class:"hint",text:"Choose which sections each role sees in Admin → Role controls."})),
     el("div",{class:"card"},el("h3",{text:"See the dashboard as someone else"}),el("p",{class:"hint",style:"margin-top:0",text:"Opens the dashboard exactly as that role sees it: their menu, their companies, their buttons. Admin and Users disappear until you press “Exit preview”."}),previewButtons())));
 };
@@ -2877,6 +2877,7 @@ VIEWS.admin=v=>{baseAdmin3(v);if(S.role!=="admin")return;const ST=S.settings||{}
     el("div",{class:"grid g2 mt"},el("div",{},el("h3",{text:"Sections each role can open"}),el("div",{class:"tbl-wrap",style:"max-height:520px"},mx),el("p",{class:"hint",text:"Admins always see everything. Hidden sections disappear from the menu and their links go to the start page."})),
       el("div",{},el("h3",{text:"Start page"}),landRow,el("h3",{style:"margin-top:16px",text:"Maintenance"}),maint,
         el("h3",{style:"margin-top:16px",text:"People"}),el("div",{class:"filters"},el("a",{class:"btn",href:"#users"},icon("users"),"Add people & invites"),el("span",{class:"hint",text:`${Object.keys(S.roles).length} on the list · ${Object.keys(S.invites||{}).length} invites waiting`})))));
+  roleControlsGuard(card);
   const g=v.querySelector(".grid.g2");if(g)g.before(card);else v.append(card)};
 
 /* ---- work progress chips in the top bar ---- */
@@ -4160,6 +4161,32 @@ async function orMailPreview(r,rows,rerender){const host=$("#drawerHost");host.t
         el("button",{class:"btn",onclick:async()=>{await orMark(r,"sent");toast("Marked as sent");if(rows[i+1])go(1);else{closeDrawer();rerender()}}},"✓ Mark as sent"),el("button",{class:"btn",onclick:()=>orEditContacts(r,rerender)},"Edit contacts")),
       el("p",{class:"hint"},"“Open in Outlook” saves a ready-to-send email (.eml) with the Excel inside. Open it, check it, press Send, then click “Mark as sent”."),stat));
   host.append(el("div",{class:"scrim",onclick:closeDrawer}),panel)}
+
+/* ---------- super admins (v30.6): the owner + anyone the owner names; only they change role controls and admin rights ---------- */
+function isSuperMe(){const me=S.me;if(!me)return false;if(me.isOwner)return true;const r=(S.roles||{})[me.id];return !!((S.supers||{})[me.id]&&r&&r.role==="admin"&&!r.disabled)}
+function isSuperId(id){return !!(S.supers||{})[id]}
+/* People list: only a super admin may change admins or super admins */
+function superGuard(c,id,u){const sup=isSuperId(id);if(sup){const uh=c.querySelector(".uh");if(uh)uh.append(el("span",{class:"pill p-warn",text:"super admin"}))}
+  if(isSuperMe()&&!(sup&&!(S.me&&S.me.isOwner)))return;if(!sup&&u.role!=="admin")return;
+  c.querySelectorAll("input,select,button,textarea").forEach(x=>x.disabled=true);c.classList.add("locked");
+  c.append(el("p",{class:"hint",text:sup?"Super admin — only the owner can change this person.":"Admin — only a super admin can change this person."}))}
+/* Admin → Role controls: read-only for normal admins, plus the owner's super-admin list */
+function roleControlsGuard(card){const owner=!!(S.me&&S.me.isOwner);const sup=isSuperMe();
+  if(!sup){card.querySelectorAll(".navmx input,.form select,input[type=checkbox],.filters input,.filters button").forEach(x=>{if(!x.closest(".prevbtns"))x.disabled=true});
+    card.insertBefore(el("p",{class:"pill p-warn",style:"display:inline-block;margin:0 0 8px",text:"View only — only a super admin can change role controls."}),card.children[1])}
+  const sups=S.supers||{};const roles=S.roles||{};const ids=Object.keys(sups);
+  const box=el("div",{class:"card",style:"margin-top:14px;background:var(--panel2)"},el("h3",{text:"Super admins"}),
+    el("p",{class:"hint",style:"margin-top:0",text:"Super admins control Role controls, role permissions and who is an admin. The owner (masum@expertmobile.ca) is always a super admin; only the owner can add or remove others."}),
+    el("div",{class:"ulist"},el("div",{class:"urow",style:"grid-template-columns:1fr auto"},el("div",{},el("b",{text:"Owner"}),el("div",{class:"hint",text:"masum@expertmobile.ca"})),el("span",{class:"pill p-warn",text:"super admin · always"})),
+      ...ids.map(id=>{const u=roles[id]||{};const x=sups[id]||{};return el("div",{class:"urow",style:"grid-template-columns:1fr auto auto"},el("div",{},el("b",{text:u.label||x.name||u.email||x.email||id}),el("div",{class:"hint",text:(u.email||x.email||"")+(x.at?" · since "+String(x.at).slice(0,10):"")+(u.role!=="admin"?" · not an admin any more — no super rights":"")})),el("span",{class:"pill p-warn",text:"super admin"}),
+        owner?el("button",{class:"btn sm",onclick:async()=>{if(!confirm("Remove super admin rights from "+(u.label||x.name||u.email||"this person")+"? They stay an admin."))return;const n=Object.assign({},S.supers);delete n[id];await orSaveSupers(n,"Removed super admin "+(u.label||u.email||id))}},"Remove"):el("span"))})));
+  if(owner){const cands=Object.keys(roles).filter(id=>!sups[id]&&!roles[id].disabled&&!(S.me&&id===S.me.id));const sel=el("select",{class:"inp"},el("option",{value:""},"Choose a person with access…"),cands.sort((a,b)=>String(roles[a].label||roles[a].email||"").localeCompare(String(roles[b].label||roles[b].email||""))).map(id=>el("option",{value:id},(roles[id].label||roles[id].email||id)+" · "+roles[id].role)));
+    box.append(el("div",{class:"filters mt"},sel,el("button",{class:"btn pri",onclick:async()=>{const id=sel.value;if(!id)return;const u=roles[id];if(!confirm("Make "+(u.label||u.email||"this person")+" a SUPER ADMIN? They will be an admin and can change role controls and who is an admin."))return;
+      if(u.role!=="admin"){const r=Object.assign({},S.roles);r[id]=Object.assign({},u,{role:"admin",agent:"",changedAt:new Date().toISOString(),changedBy:S.me.id});await saveRoles(r,true)}
+      const n=Object.assign({},S.supers);n[id]={email:u.email||"",name:u.label||"",at:new Date().toISOString(),by:S.me.email||""};await orSaveSupers(n,"Made "+(u.label||u.email||id)+" a super admin")}},"Make super admin")),
+      el("p",{class:"hint",text:"The person must already be on the people list (Users → Add people). They become an admin automatically."}))}
+  card.append(box)}
+async function orSaveSupers(users,what){try{await S.db.doc("access/supers").set({users,at:new Date().toISOString(),by:(S.me&&S.me.email)||""});S.supers=users;if(typeof logAct==="function")logAct("access",what);toast(what);render(true)}catch(e){toast(e&&e.code==="permission-denied"?"Only the owner can change super admins.":"Not saved: "+((e&&e.message)||e))}}
 
 /* ================= boot ================= */
 render();
