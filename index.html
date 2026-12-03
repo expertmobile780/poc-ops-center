@@ -2877,7 +2877,7 @@ VIEWS.admin=v=>{baseAdmin3(v);if(S.role!=="admin")return;const ST=S.settings||{}
     el("div",{class:"grid g2 mt"},el("div",{},el("h3",{text:"Sections each role can open"}),el("div",{class:"tbl-wrap",style:"max-height:520px"},mx),el("p",{class:"hint",text:"Admins always see everything. Hidden sections disappear from the menu and their links go to the start page."})),
       el("div",{},el("h3",{text:"Start page"}),landRow,el("h3",{style:"margin-top:16px",text:"Maintenance"}),maint,
         el("h3",{style:"margin-top:16px",text:"People"}),el("div",{class:"filters"},el("a",{class:"btn",href:"#users"},icon("users"),"Add people & invites"),el("span",{class:"hint",text:`${Object.keys(S.roles).length} on the list · ${Object.keys(S.invites||{}).length} invites waiting`})))));
-  roleControlsGuard(card);
+  if(!isSuperMe())return;/* Role controls: super admins only */roleControlsGuard(card);
   const g=v.querySelector(".grid.g2");if(g)g.before(card);else v.append(card)};
 
 /* ---- work progress chips in the top bar ---- */
@@ -4176,16 +4176,18 @@ function roleControlsGuard(card){const owner=!!(S.me&&S.me.isOwner);const sup=is
     card.insertBefore(el("p",{class:"pill p-warn",style:"display:inline-block;margin:0 0 8px",text:"View only — only a super admin can change role controls."}),card.children[1])}
   const sups=S.supers||{};const roles=S.roles||{};const ids=Object.keys(sups);
   const box=el("div",{class:"card",style:"margin-top:14px;background:var(--panel2)"},el("h3",{text:"Super admins"}),
-    el("p",{class:"hint",style:"margin-top:0",text:"Super admins control Role controls, role permissions and who is an admin. The owner (masum@expertmobile.ca) is always a super admin; only the owner can add or remove others."}),
-    el("div",{class:"ulist"},el("div",{class:"urow",style:"grid-template-columns:1fr auto"},el("div",{},el("b",{text:"Owner"}),el("div",{class:"hint",text:"masum@expertmobile.ca"})),el("span",{class:"pill p-warn",text:"super admin · always"})),
+    el("p",{class:"hint",style:"margin-top:0",text:"Super admins control Role controls, role permissions and who is an admin. The owner is always a super admin; only the owner can add or remove others."}),
+    el("div",{class:"ulist"},el("div",{class:"urow",style:"grid-template-columns:1fr auto"},el("div",{},el("b",{text:"Owner"}),el("div",{class:"hint",text:owner&&S.me?String(S.me.email||""):"site owner"})),el("span",{class:"pill p-warn",text:"super admin · always"})),
       ...ids.map(id=>{const u=roles[id]||{};const x=sups[id]||{};return el("div",{class:"urow",style:"grid-template-columns:1fr auto auto"},el("div",{},el("b",{text:u.label||x.name||u.email||x.email||id}),el("div",{class:"hint",text:(u.email||x.email||"")+(x.at?" · since "+String(x.at).slice(0,10):"")+(u.role!=="admin"?" · not an admin any more — no super rights":"")})),el("span",{class:"pill p-warn",text:"super admin"}),
         owner?el("button",{class:"btn sm",onclick:async()=>{if(!confirm("Remove super admin rights from "+(u.label||x.name||u.email||"this person")+"? They stay an admin."))return;const n=Object.assign({},S.supers);delete n[id];await orSaveSupers(n,"Removed super admin "+(u.label||u.email||id))}},"Remove"):el("span"))})));
-  if(owner){const cands=Object.keys(roles).filter(id=>!sups[id]&&!roles[id].disabled&&!(S.me&&id===S.me.id));const sel=el("select",{class:"inp"},el("option",{value:""},"Choose a person with access…"),cands.sort((a,b)=>String(roles[a].label||roles[a].email||"").localeCompare(String(roles[b].label||roles[b].email||""))).map(id=>el("option",{value:id},(roles[id].label||roles[id].email||id)+" · "+roles[id].role)));
+  if(owner){const cands=Object.keys(roles).filter(id=>!sups[id]&&!roles[id].disabled&&!(S.me&&id===S.me.id));const sel=el("select",{class:"inp"},el("option",{value:""},"Choose a person with access…"),cands.sort((a,b)=>String(roles[a].label||roles[a].email||"").localeCompare(String(roles[b].label||roles[b].email||""))).map(id=>el("option",{value:id},(roles[id].label||"")+(roles[id].email?" <"+roles[id].email+">":"")+" · "+roles[id].role)));
     box.append(el("div",{class:"filters mt"},sel,el("button",{class:"btn pri",onclick:async()=>{const id=sel.value;if(!id)return;const u=roles[id];if(!confirm("Make "+(u.label||u.email||"this person")+" a SUPER ADMIN? They will be an admin and can change role controls and who is an admin."))return;
       if(u.role!=="admin"){const r=Object.assign({},S.roles);r[id]=Object.assign({},u,{role:"admin",agent:"",changedAt:new Date().toISOString(),changedBy:S.me.id});await saveRoles(r,true)}
       const n=Object.assign({},S.supers);n[id]={email:u.email||"",name:u.label||"",at:new Date().toISOString(),by:S.me.email||""};await orSaveSupers(n,"Made "+(u.label||u.email||id)+" a super admin")}},"Make super admin")),
       el("p",{class:"hint",text:"The person must already be on the people list (Users → Add people). They become an admin automatically."}))}
   card.append(box)}
+/* Users page: the role-permission table is for super admins only */
+{const _vu=VIEWS.users;if(_vu)VIEWS.users=v=>{_vu(v);if(!isSuperMe())[...v.querySelectorAll(".card")].filter(c=>{const h=c.querySelector("h3");return h&&h.textContent==="What each role can do"}).forEach(c=>c.remove())}}
 async function orSaveSupers(users,what){try{await S.db.doc("access/supers").set({users,at:new Date().toISOString(),by:(S.me&&S.me.email)||""});S.supers=users;if(typeof logAct==="function")logAct("access",what);toast(what);render(true)}catch(e){toast(e&&e.code==="permission-denied"?"Only the owner can change super admins.":"Not saved: "+((e&&e.message)||e))}}
 
 /* ================= boot ================= */
