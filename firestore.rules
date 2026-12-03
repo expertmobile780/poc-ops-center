@@ -20,11 +20,21 @@ service cloud.firestore {
     function hasAccess() { return isOwner() || listed() || invited(); }
     function isAdmin()   { return isOwner() || (listed() && rolesDoc().users[request.auth.uid].role == 'admin') || (invited() && invRole() == 'admin'); }
     function isManager() { return isAdmin() || (listed() && rolesDoc().users[request.auth.uid].role == 'manager') || (invited() && invRole() == 'manager'); }
+    // Super admins: the owner + people the owner lists in access/supers (they must also be admins).
+    function isSuper()   { return isOwner() || (listed() && rolesDoc().users[request.auth.uid].role == 'admin'
+                          && exists(/databases/$(database)/documents/access/supers)
+                          && get(/databases/$(database)/documents/access/supers).data.users.keys().hasAny([request.auth.uid])); }
+    function roleCtl()   { return ['hideNav', 'landing', 'maint', 'perms']; }
     function privateColl(c) { return c in ['inv', 'invfiles', 'invchunks', 'uplog', 'guides', 'guidechunks']; }
 
     // Everyone who signs in may create their own profile (so admins can find them) and read the access list.
     match /profiles/{uid}  { allow read: if signedIn(); allow write: if signedIn() && request.auth.uid == uid; }
     match /access/roles    { allow read: if signedIn(); allow write: if isAdmin(); }
+    // Only the owner names super admins.
+    match /access/supers   { allow read: if signedIn(); allow write: if isOwner(); }
+    // Settings: admins may change them, but Role controls (sections per role, start pages, maintenance, permissions) only super admins.
+    match /settings/{id}   { allow read: if hasAccess();
+                             allow write: if isSuper() || (isAdmin() && (resource == null || !request.resource.data.diff(resource.data).affectedKeys().hasAny(roleCtl()))); }
     match /presence/{uid}  { allow read: if hasAccess(); allow write: if signedIn() && request.auth.uid == uid; }
     match /assets/{id}     { allow read: if signedIn(); allow write: if isAdmin(); }
     // Managers (and admins) can record actions and edit fleet maps.
@@ -45,6 +55,6 @@ service cloud.firestore {
     match /guidechunks/{id} { allow read: if isAdmin() || (hasAccess() && get(/databases/$(database)/documents/guides/$(resource.data.g)).data.released == true); allow write: if isAdmin(); }
     // Everything else (companies, sims, settings, history, meta, log, system): read with access, write admins only.
     // The private collections above are excluded here, because any rule that allows access wins.
-    match /{coll}/{id}     { allow read: if hasAccess() && !privateColl(coll); allow write: if isAdmin() && !privateColl(coll); }
+    match /{coll}/{id}     { allow read: if hasAccess() && !privateColl(coll); allow write: if isAdmin() && !privateColl(coll) && !(coll in ['settings', 'access']); }
   }
 }
