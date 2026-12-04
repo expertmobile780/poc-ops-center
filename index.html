@@ -3837,10 +3837,13 @@ function orPor(force){if(OR.por&&!force)return Promise.resolve(OR.por);if(OR.por
     const mh=Mi[0],iN=mh.indexOf("NUM"),iK=mh.indexOf("KEY"),iNm=mh.indexOf("Name");const items=new Map();
     for(const r of Mi.slice(1)){const n=String(r[iN]||"").trim();if(n)items.set(n,{num:n,key:String(r[iK]||"").trim(),name:String(r[iNm]||"").trim()})}
     const ch=C[0],ix=k=>ch.indexOf(k);const cI=ix("CNTR"),cD=ix("DATE"),cCl=ix("CLDT"),cCu=ix("CUSN"),cSt=ix("STAT");const cons=new Map();
-    for(const r of C.slice(1)){const id=String(r[cI]||"").trim();if(!id)continue;cons.set(id,{id,open:orPD(r[cD]),close:orPD(r[cCl]),st:String(r[cSt]||"").trim().toUpperCase(),cus:orCn(r[cCu])})}
-    const lh=L[0],lC=lh.indexOf("CNTR"),lI=lh.indexOf("ITEM"),lQ=lh.indexOf("QTY"),lT=lh.indexOf("TXTY"),lP=lh.indexOf("PRIC"),lD=lh.indexOf("DDT");const lines=[];
+    const cv=(r,k)=>{const i=ix(k);return i>=0?String(r[i]==null?"":r[i]).trim():""},cn=(r,k)=>+(cv(r,k)||0)||0;
+    for(const r of C.slice(1)){const id=String(r[cI]||"").trim();if(!id)continue;cons.set(id,{id,open:orPD(r[cD]),close:orPD(r[cCl]),st:String(r[cSt]||"").trim().toUpperCase(),cus:orCn(r[cCu]),
+      rent:cn(r,"RENT"),sale:cn(r,"SALE"),tax:cn(r,"TAX"),tot:cn(r,"TOTL"),paid:cn(r,"PAID"),dmg:cn(r,"DMG"),othr:cn(r,"OTHR"),dep:cn(r,"DEPP"),notes:cv(r,"Notes"),job:cv(r,"JOBN"),po:cv(r,"JBPO").replace(/^\.$/,""),jbid:cv(r,"JBID"),pay:cv(r,"PYMT"),rep:cv(r,"Salesman"),contact:cv(r,"Contact"),cphone:cv(r,"ContactPhone"),
+      daddr:[cv(r,"DeliveryAddress"),cv(r,"DeliveryCity"),cv(r,"DeliveryZip")].filter(Boolean).join(", "),parent:cv(r,"ParentContract"),openT:cv(r,"DATE"),closeT:cv(r,"CLDT"),due:orPD(cv(r,"DeliveryDate")),lines:[]})}
+    const lh=L[0],lC=lh.indexOf("CNTR"),lI=lh.indexOf("ITEM"),lQ=lh.indexOf("QTY"),lT=lh.indexOf("TXTY"),lP=lh.indexOf("PRIC"),lD=lh.indexOf("DDT");const lDs=lh.indexOf("Desc"),lN=lh.indexOf("LineNumber"),lO=lh.indexOf("OutDate"),lH=lh.indexOf("HRSC");const lines=[];
     for(const r of L.slice(1)){const c=cons.get(String(r[lC]||"").trim());if(!c)continue;const it=items.get(String(r[lI]||"").trim())||{num:String(r[lI]||"").trim(),key:"",name:String(r[lI]||"").trim()};
-      lines.push({c,it,q:+(r[lQ]||0)||0,p:+(r[lP]||0)||0,t:String(r[lT]||"").trim().toUpperCase(),d:c.close||c.open,due:lD>=0?orPD(r[lD]):""})}
+      const ln={c,it,q:+(r[lQ]||0)||0,p:+(r[lP]||0)||0,t:String(r[lT]||"").trim().toUpperCase(),d:c.close||c.open,due:lD>=0?orPD(r[lD]):"",desc:lDs>=0?String(r[lDs]||"").trim():"",no:lN>=0?+r[lN]||0:0,out:lO>=0?orPD(r[lO]):""};lines.push(ln);c.lines.push(ln)}
     OR.por={lines,items,cons,files:{lines:fL.name,contracts:fC.name,items:fM.name,at:fL.at||fL.uploaded||""}};OR._bill=null;return OR.por})().catch(e=>{OR.porP=null;OR.porErr=e.message||String(e);throw e});return OR.porP}
 /* classify each item and roll subscription lines up per POR customer */
 function orBilling(){if(OR._bill)return OR._bill;const P=OR.por;if(!P)return null;const R=orRules();let rl,rs,rx;try{rl=new RegExp(R.lic,"i");rs=new RegExp(R.sim,"i");rx=R.excl?new RegExp(R.excl,"i"):null}catch(e){rl=new RegExp(OR_SUB_DEF.lic,"i");rs=new RegExp(OR_SUB_DEF.sim,"i");rx=new RegExp(OR_SUB_DEF.excl,"i")}
@@ -3911,7 +3914,7 @@ function orCard(r){const host=$("#drawerHost");host.textContent="";document.body
   const bk=(o,isSim)=>el("div",{class:"or-bk"},...OR_B.map(([k,l])=>row(l,orNum(o.b[k].length,()=>isSim?orSims(r,"last used "+l,o.b[k]):orDevs(r,"last online "+l,o.b[k])))),isSim&&o.b.nc.length?row("Last use not checked",orNum(o.b.nc.length,()=>orSims(r,"last use not checked",o.b.nc))):null);
   const ph1=el("div",{class:"card"},el("h3",{text:"1 · iConvNet devices"}),row("Total devices",orNum(r.dev.n,()=>orDevs(r,"all devices",r.devices))),row("Active",orNum(r.dev.active,()=>orDevs(r,"active",r.devices.filter(d=>d.active)),"ok")),row("Paused",orNum(r.dev.paused,()=>orDevs(r,"paused",r.devices.filter(d=>d.lic==="paused")))),row("Soon to expire",orNum(r.dev.soon,()=>orDevs(r,"soon to expire",r.devices.filter(d=>d.lic==="expiring")),"warn")),row("Expired",orNum(r.dev.expired,()=>orDevs(r,"expired",r.devices.filter(d=>d.lic==="expired")),"bad")),row("Last active",r.dev.last?fmtDate(r.dev.last):"—"),el("h4",{text:"Last online"}),bk(r.dev,false),
     el("h3",{style:"margin-top:14px",text:"SIM cards"}),row("Total SIMs",orNum(r.sim.n,()=>orSims(r,"all SIMs",r.sims))),row("Active",orNum(r.sim.active,()=>orSims(r,"active SIMs",r.sims.filter(s=>s.active)),"ok")),row("Paused / deactivated",orNum(r.sim.off,()=>orSims(r,"paused / deactivated SIMs",r.sims.filter(s=>!s.active)))),row("Last active",r.sim.last?fmtDate(r.sim.last):"—"),el("h4",{text:"Last used (data session)"}),bk(r.sim,true));
-  const b=r.bill;const ph2=el("div",{class:"card"},el("h3",{text:"2 · Billing (Point of Rental)"}),row("POR customer #",r.porNum||"not linked"),
+  const b=r.bill;const nInv=orInvoicesFor(r).length;const ph2=el("div",{class:"card"},el("h3",{text:"2 · Billing (Point of Rental)"}),row("POR customer #",r.porNum||"not linked"),OR.por&&r.porNum?el("button",{class:"btn sm",style:"margin:6px 0",onclick:()=>orInvoices(r)},"All contracts & invoices ("+fmt(nInv)+")"):null,
     !OR.por?el("p",{class:"hint",text:OR.porErr||"Point of Rental contracts not loaded."}):!b?el("p",{class:"hint",text:r.porNum?"No subscription lines found for this customer number.":"Link a POR customer number (contact list or customer list) to see what we charge."}):el("div",{},
       row("Licences charged",fmt(b.lic)),row("SIM cards (data) charged",fmt(b.sim)),b.other?row("Other subscription items",fmt(b.other)):null,row("Charged per cycle (open contracts)",orMoney(b.amt)),row("Next bill date",b.next||"—"),row("Last closed cycle",b.last||"—"),row("Billed in the last 12 months",orMoney(b.y12)),b.cons.length?row("Open contracts",b.cons.join(", ")):null,
       el("h4",{text:"Charged vs in use"}),row("Licences: charged / active devices",el("span",{class:"pill "+(b.lic===r.dev.active?"p-ok":b.lic<r.dev.active?"p-bad":"p-warn"),text:fmt(b.lic)+" / "+fmt(r.dev.active)})),row("SIMs: charged / active SIMs",el("span",{class:"pill "+(b.sim===r.sim.active?"p-ok":b.sim<r.sim.active?"p-bad":"p-warn"),text:fmt(b.sim)+" / "+fmt(r.sim.active)})),
@@ -4015,7 +4018,7 @@ function orBillingView(v,list,shown,rerender){
     {l:"Licences charged",num:true,v:r=>r.bill?r.bill.lic:-1,f:r=>r.bill?fmt(r.bill.lic):"—"},{l:"Active devices",num:true,v:r=>r.dev.active},{l:"Diff",v:r=>(r.bill?r.bill.lic:0)-r.dev.active,f:r=>diff(r.bill?r.bill.lic:0,r.dev.active)},
     {l:"SIMs charged",num:true,v:r=>r.bill?r.bill.sim:-1,f:r=>r.bill?fmt(r.bill.sim):"—"},{l:"Active SIMs",num:true,v:r=>r.sim.active},{l:"Diff",v:r=>(r.bill?r.bill.sim:0)-r.sim.active,f:r=>diff(r.bill?r.bill.sim:0,r.sim.active)},
     {l:"Next bill",v:r=>r.bill?r.bill.next||"":"",f:r=>r.bill?(r.bill.current?el("span",{class:"pill p-ok",text:r.bill.next||"open"}):el("span",{class:"pill p-warn",title:"Last closed cycle "+(r.bill.last||"—"),text:"ended "+(r.bill.last||"")})):"—"},
-    {l:"Per cycle $",num:true,v:r=>r.bill?r.bill.amt:0,f:r=>r.bill?orMoney(r.bill.amt):"—"},{l:"12 months $",num:true,v:r=>r.bill?r.bill.y12:0,f:r=>r.bill?orMoney(r.bill.y12):"—"}],rows,{onRow:orCard,sort:9,dir:-1,limit:400})));
+    {l:"Per cycle $",num:true,v:r=>r.bill?r.bill.amt:0,f:r=>r.bill?orMoney(r.bill.amt):"—"},{l:"Invoices",num:true,v:r=>orInvoicesFor(r).length,f:r=>{const n=orInvoicesFor(r).length;return n?el("button",{class:"or-n",onclick:e=>{e.stopPropagation();orInvoices(r)}},fmt(n)):el("span",{class:"or-z",text:"0"})}},{l:"12 months $",num:true,v:r=>r.bill?r.bill.y12:0,f:r=>r.bill?orMoney(r.bill.y12):"—"}],rows,{onRow:orCard,sort:9,dir:-1,limit:400})));
   /* which POR items count as subscriptions */
   const si=[...B.subItems.values()].sort((a,b)=>b.amt-a.amt);const canSet=S.role==="admin";const pick=(settings().outreach||{}).items||{};
   const saveSet=async patch=>{const o=Object.assign({},settings().outreach||{},patch);await S.db.doc("settings/main").set({outreach:o},{merge:true});OR._bill=null;toast("Saved");};
@@ -4220,6 +4223,67 @@ function roleControlsGuard(card){const owner=!!(S.me&&S.me.isOwner);const sup=is
 /* Users page: the role-permission table is for super admins only */
 {const _vu=VIEWS.users;if(_vu)VIEWS.users=v=>{_vu(v);if(!isSuperMe())[...v.querySelectorAll(".card")].filter(c=>{const h=c.querySelector("h3");return h&&h.textContent==="What each role can do"}).forEach(c=>c.remove())}}
 async function orSaveSupers(users,what){try{await S.db.doc("access/supers").set({users,at:new Date().toISOString(),by:(S.me&&S.me.email)||""});S.supers=users;if(typeof logAct==="function")logAct("access",what);toast(what);render(true)}catch(e){toast(e&&e.code==="permission-denied"?"Only the owner can change super admins.":"Not saved: "+((e&&e.message)||e))}}
+
+/* ---------- Point of Rental invoices per company (list + PDF) ---------- */
+const OR_ST={O:"Open",C:"Closed",Q:"Quote",R:"Reservation",J:"Job",W:"Work order"};
+const orStat=c=>OR_ST[(c.st||"")[0]]||(c.st?c.st:"—");
+const orKind=c=>{const t=new Set(c.lines.map(l=>l.t));const sub=c.lines.some(l=>OR.por&&orBilling()&&["lic","sim"].includes(orBilling().icls.get(l.it.num)));return sub?"Subscription":[...t].some(x=>/^R/.test(x))?"Rental":[...t].some(x=>/^S/.test(x))?"Sale":"—"};
+function orInvoicesFor(r){if(!OR.por||!r.porNum)return [];if(!OR.por.byCus){const m=new Map();for(const c of OR.por.cons.values()){if(!m.has(c.cus))m.set(c.cus,[]);m.get(c.cus).push(c)}for(const a of m.values())a.sort((x,y)=>((y.close||y.open||"")>(x.close||x.open||"")?1:-1));OR.por.byCus=m}
+  return OR.por.byCus.get(orCn(r.porNum))||[]}
+function orLoadPdf(){if(OR.PDF)return Promise.resolve(OR.PDF);if(OR.PDFP)return OR.PDFP;const add=src=>new Promise((res,rej)=>{const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=()=>rej(new Error("Could not load the PDF library"));document.head.append(s)});
+  OR.PDFP=add("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js").then(()=>add("https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js")).then(()=>{OR.PDF=window.jspdf.jsPDF;return OR.PDF}).catch(e=>{OR.PDFP=null;throw e});return OR.PDFP}
+async function orLogo(){if(OR.logo!==undefined)return OR.logo;OR.logo=null;try{const img=[...document.querySelectorAll("header img, .brand img, .logo img, #rail img")].find(i=>i.naturalWidth>40);if(img){const c=document.createElement("canvas");c.width=img.naturalWidth;c.height=img.naturalHeight;c.getContext("2d").drawImage(img,0,0);OR.logo={d:c.toDataURL("image/png"),w:img.naturalWidth,h:img.naturalHeight}}}catch(e){OR.logo=null}return OR.logo}
+const orM=n=>(n<0?"-$":"$")+Math.abs(+n||0).toLocaleString("en-CA",{minimumFractionDigits:2,maximumFractionDigits:2});
+/* draw one invoice on the current page(s) of doc */
+function orDrawInvoice(doc,c,r,logo){const W=doc.internal.pageSize.getWidth(),M=40;let y=M;const cu=(OR.cust&&OR.cust.byNum.get(c.cus))||r.cust||{};
+  const title=(c.st||"")[0]==="C"?"INVOICE":(c.st||"")[0]==="Q"?"QUOTE":(c.st||"")[0]==="R"?"RESERVATION":"CONTRACT";
+  if(logo){const h=40,w=Math.min(170,logo.w*h/logo.h);try{doc.addImage(logo.d,"PNG",M,y,w,h)}catch(e){}}
+  doc.setFont("helvetica","bold");doc.setFontSize(13);doc.text("Expert Mobile Communications Ltd.",logo?M:M,logo?y+58:y+12);
+  doc.setFontSize(22);doc.setTextColor(30,41,59);doc.text(title,W-M,y+20,{align:"right"});doc.setTextColor(0);
+  doc.setFont("helvetica","normal");doc.setFontSize(10);
+  const meta=[["Contract #",c.id],["Status",orStat(c)],["Date out",(c.openT||c.open||"").replace(/ 12:00 AM$/,"")],[(c.st||"")[0]==="C"?"Closed":"Next bill",(c.st||"")[0]==="C"?(c.closeT||c.close||"").replace(/ 12:00 AM$/,""):(c.lines.find(l=>l.due)||{}).due||"—"],["Customer #",c.cus]];
+  if(c.job)meta.push(["Job",c.job]);if(c.po)meta.push(["PO",c.po]);if(c.parent&&c.parent!==c.id)meta.push(["Parent contract",c.parent]);
+  let my=y+38;meta.forEach(([k,v])=>{doc.setFont("helvetica","bold");doc.text(k+":",W-M-150,my);doc.setFont("helvetica","normal");doc.text(String(v||"—"),W-M,my,{align:"right"});my+=14});
+  y=Math.max(y+76,my)+6;doc.setDrawColor(203,213,225);doc.line(M,y,W-M,y);y+=18;
+  doc.setFont("helvetica","bold");doc.setFontSize(10);doc.text("Bill to",M,y);doc.text("Contact / notes",W/2+10,y);doc.setFont("helvetica","normal");y+=14;
+  const bill=[cu.name||r.name,cu.addr||"",[cu.phone,cu.phone2].filter(Boolean).join(" / "),cu.email||""].filter(Boolean);
+  const note=[c.contact,c.cphone,c.notes,c.daddr?"Delivery: "+c.daddr:""].filter(Boolean).join("\n");
+  const bl=doc.splitTextToSize(bill.join("\n"),W/2-M-10),nl=doc.splitTextToSize(note||"—",W/2-M-10);doc.text(bl,M,y);doc.text(nl,W/2+10,y);y+=Math.max(bl.length,nl.length)*12+12;
+  const TT={R:"Rental",RR:"Rental (recurring)",RX:"Rental",S:"Sale",SS:"Sale",SA:"Asset sale",SI:"Sale",SL:"Sale"};
+  const body=c.lines.slice().sort((a,b)=>a.no-b.no).map(l=>[String(l.q),l.it.key||l.it.num,l.desc||l.it.name||"",TT[l.t]||l.t,orM(l.q?l.p/l.q:l.p),orM(l.p)]);
+  doc.autoTable({startY:y,head:[["Qty","Item","Description","Type","Rate","Amount"]],body,margin:{left:M,right:M},styles:{fontSize:9,cellPadding:4},headStyles:{fillColor:[30,41,59]},columnStyles:{0:{halign:"right",cellWidth:34},4:{halign:"right",cellWidth:62},5:{halign:"right",cellWidth:70},3:{cellWidth:90}}});
+  y=doc.lastAutoTable.finalY+14;const sub=c.rent+c.sale+c.dmg+c.othr;const bal=c.tot-c.paid;
+  const tots=[["Rental",c.rent],["Sales",c.sale],c.dmg?["Damage waiver",c.dmg]:null,c.othr?["Other",c.othr]:null,["Subtotal",sub],["Tax",c.tax],["Total",c.tot],["Paid",c.paid],["Balance",bal]].filter(Boolean);
+  if(y>doc.internal.pageSize.getHeight()-150){doc.addPage();y=M}
+  tots.forEach(([k,v])=>{const big=k==="Total"||k==="Balance";doc.setFont("helvetica",big?"bold":"normal");doc.setFontSize(big?11:10);doc.text(k,W-M-160,y);doc.text(orM(v),W-M,y,{align:"right"});y+=big?16:14});
+  doc.setFont("helvetica","normal");doc.setFontSize(8);doc.setTextColor(100);doc.text("Rebuilt from the Point of Rental export ("+((OR.por&&OR.por.files.contracts)||"")+") by POC Ops Center — for reference; the Point of Rental invoice is the official copy.",M,doc.internal.pageSize.getHeight()-24,{maxWidth:W-2*M});doc.setTextColor(0)}
+async function orInvoicePdf(list,r,fname){const J=await orLoadPdf();const logo=await orLogo();const doc=new J({unit:"pt",format:"letter"});list.forEach((c,i)=>{if(i)doc.addPage();orDrawInvoice(doc,c,r,logo)});
+  const blob=doc.output("blob");await saveFile(fname,blob)}
+const orSafe=t=>String(t||"").replace(/[\\/:*?"<>|]+/g,"").trim();
+function orInvoices(r){const host=$("#drawerHost");host.textContent="";document.body.style.overflow="hidden";const all=orInvoicesFor(r);let f="all",q="";const stat=el("span",{class:"hint"});const box=el("div");
+  const draw=()=>{const qq=q.toLowerCase();const rows=all.filter(c=>(f==="all"||(c.st||"")[0]===f)&&(!qq||(c.id+" "+c.notes+" "+c.job+" "+c.po+" "+c.lines.map(l=>l.it.name+" "+l.desc).join(" ")).toLowerCase().includes(qq)));
+    const T=rows.reduce((a,c)=>a+c.tot,0),P=rows.reduce((a,c)=>a+c.paid,0);
+    box.replaceChildren(el("p",{class:"hint",text:fmt(rows.length)+" contracts · total "+orM(T)+" · paid "+orM(P)+" · balance "+orM(T-P)}),
+      table([{l:"Contract #",v:c=>c.id,f:c=>el("b",{class:"mono",text:c.id})},{l:"Date out",v:c=>c.open||""},{l:"Closed",v:c=>c.close||""},{l:"Status",v:c=>c.st,f:c=>el("span",{class:"pill "+((c.st||"")[0]==="C"?"p-ok":(c.st||"")[0]==="O"?"p-acc":"p-idle"),text:orStat(c)})},{l:"Type",v:c=>orKind(c)},
+        {l:"Items",v:c=>c.lines.length,f:c=>{const t=c.lines.slice(0,2).map(l=>l.q+"× "+(l.desc||l.it.name||l.it.num)).join(", ");return el("span",{title:c.lines.map(l=>l.q+"× "+(l.desc||l.it.name)).join("\n"),text:t+(c.lines.length>2?" +"+(c.lines.length-2):"")})}},
+        {l:"Total",num:true,v:c=>c.tot,f:c=>orM(c.tot)},{l:"Paid",num:true,v:c=>c.paid,f:c=>orM(c.paid)},{l:"Balance",num:true,v:c=>c.tot-c.paid,f:c=>{const b=c.tot-c.paid;return el("span",{class:Math.abs(b)>0.005?"pill p-warn":"",text:orM(b)})}},
+        {l:"PDF",v:c=>0,f:c=>el("button",{class:"btn sm",onclick:async e=>{e.stopPropagation();stat.textContent="Building PDF…";try{await orInvoicePdf([c],r,orSafe((((c.st||"")[0]==="C")?"Invoice ":"Contract ")+c.id+" - "+r.name)+".pdf");stat.textContent=""}catch(x){stat.textContent=x.message||String(x)}}},icon("dl"),"PDF")}],
+        rows,{onRow:c=>orInvoiceDetail(c,r,()=>orInvoices(r)),sort:1,dir:-1,limit:1000}))};
+  const qi=el("input",{class:"inp",type:"search",placeholder:"Search contract #, item, job, PO, notes…",style:"min-width:260px",oninput:e=>{q=e.target.value;draw()}});
+  const seg=el("div",{class:"seg"},[["all","All"],["C","Closed / invoiced"],["O","Open"],["Q","Quotes"],["R","Reservations"]].map(([k,l])=>el("button",{class:f===k?"on":"",onclick:e=>{f=k;[...seg.children].forEach(b=>b.classList.remove("on"));e.currentTarget.classList.add("on");draw()}},l)));
+  const allPdf=el("button",{class:"btn pri",onclick:async()=>{const list=all.filter(c=>f==="all"||(c.st||"")[0]===f);if(!list.length)return;stat.textContent="Building "+list.length+" invoice(s) into one PDF…";try{await orInvoicePdf(list,r,orSafe(r.name+" - Point of Rental "+(f==="all"?"contracts":OR_ST[f]||f)+" "+new Date().toISOString().slice(0,10))+".pdf");stat.textContent="Saved "+list.length+" invoice(s) in one PDF."}catch(x){stat.textContent=x.message||String(x)}}},icon("dl"),"All shown as one PDF");
+  const panel=el("div",{class:"drawer or-drawer",role:"dialog","aria-modal":"true","aria-label":"Invoices"},el("div",{class:"dr-h"},el("div",{style:"flex:1"},el("h2",{text:r.name+" — Point of Rental contracts & invoices"}),el("p",{text:"POR customer #"+(r.porNum||"—")+" · from "+((OR.por&&OR.por.files.contracts)||"the uploaded export")})),el("button",{class:"ibtn",onclick:closeDrawer,"aria-label":"Close"},icon("x"))),
+    el("div",{class:"dr-body"},!r.porNum?el("p",{class:"hint",text:"This company is not linked to a Point of Rental customer number yet."}):null,el("div",{class:"filters"},qi,seg,allPdf,stat),box));
+  host.append(el("div",{class:"scrim",onclick:closeDrawer}),panel);draw()}
+function orInvoiceDetail(c,r,back){const host=$("#drawerHost");host.textContent="";document.body.style.overflow="hidden";const stat=el("span",{class:"hint"});const cu=(OR.cust&&OR.cust.byNum.get(c.cus))||{};
+  const kv=(k,v)=>el("div",{class:"or-kv"},el("span",{text:k}),el("b",{},v==null||v===""?"—":String(v)));
+  const panel=el("div",{class:"drawer or-drawer",role:"dialog","aria-modal":"true","aria-label":"Contract "+c.id},el("div",{class:"dr-h"},el("div",{style:"flex:1"},el("h2",{text:((c.st||"")[0]==="C"?"Invoice ":"Contract ")+c.id}),el("p",{text:r.name+" · "+orStat(c)})),
+      el("button",{class:"btn sm",onclick:back},"← All contracts"),el("button",{class:"btn sm pri",onclick:async()=>{stat.textContent="Building PDF…";try{await orInvoicePdf([c],r,orSafe((((c.st||"")[0]==="C")?"Invoice ":"Contract ")+c.id+" - "+r.name)+".pdf");stat.textContent=""}catch(x){stat.textContent=x.message||String(x)}}},icon("dl"),"PDF"),el("button",{class:"ibtn",onclick:closeDrawer,"aria-label":"Close"},icon("x"))),
+    el("div",{class:"dr-body"},stat,el("div",{class:"or-3"},el("div",{class:"card"},el("h3",{text:"Contract"}),kv("Date out",c.openT||c.open),kv((c.st||"")[0]==="C"?"Closed":"Next bill",(c.st||"")[0]==="C"?(c.closeT||c.close):(c.lines.find(l=>l.due)||{}).due),kv("Status",orStat(c)),kv("Customer #",c.cus),kv("Job",c.job),kv("PO",c.po),kv("Parent contract",c.parent)),
+      el("div",{class:"card"},el("h3",{text:"Customer"}),kv("Name",cu.name||r.name),kv("Address",cu.addr),kv("Phone",[cu.phone,cu.phone2].filter(Boolean).join(" / ")),kv("Email",cu.email),kv("Notes",c.notes)),
+      el("div",{class:"card"},el("h3",{text:"Totals"}),kv("Rental",orM(c.rent)),kv("Sales",orM(c.sale)),c.dmg?kv("Damage waiver",orM(c.dmg)):null,kv("Tax",orM(c.tax)),kv("Total",orM(c.tot)),kv("Paid",orM(c.paid)),kv("Balance",orM(c.tot-c.paid)))),
+      el("div",{class:"card mt"},table([{l:"#",num:true,v:l=>l.no},{l:"Qty",num:true,v:l=>l.q},{l:"Item",v:l=>l.it.key||l.it.num},{l:"Description",v:l=>l.desc||l.it.name},{l:"Type",v:l=>l.t},{l:"Amount",num:true,v:l=>l.p,f:l=>orM(l.p)}],c.lines,{sort:0,dir:1,limit:500}))));
+  host.append(el("div",{class:"scrim",onclick:closeDrawer}),panel)}
 
 /* ================= boot ================= */
 render();
