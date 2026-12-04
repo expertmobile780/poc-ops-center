@@ -3283,6 +3283,52 @@ function invItem(r){const M=invMonths().map(m=>m.ym).slice(-12);const d=el("div"
     el("p",{class:"hint",text:`Sold ${fmt(r.sold)} in the window (${money(r.amt)}, ${fmt(r.ord)} orders, ${fmt(r.wks)} weeks with sales) · lead time ${fmt(Math.round(r.ltU))} days (${r.lts?r.lts+" PO history":"default"}) · safety stock ${fmt(Math.round(r.ss))}${r.c!=null?" · unit cost "+money(r.c):""}`})));
   document.body.append(d)}
 
+/* ================= Point of Rental: 9 weekly files — file names to copy + one upload for all ================= */
+const POR9=[
+  ["lines","Sales lines","Database Management → Database Table Viewer → TransactionItems → Export"],
+  ["contracts","Contracts","Database Management → Database Table Viewer → Transactions → Export"],
+  ["items","Item master","Database Management → Database Table Viewer → ItemFile → Export"],
+  ["pohead","PO headers","Database Management → Database Table Viewer → PurchaseOrder → Export"],
+  ["polines","PO lines","Database Management → Database Table Viewer → PurchaseOrderDetail → Export"],
+  ["vendors","Vendors","Database Management → Database Table Viewer → VendorFile → Export"],
+  ["rental","Rental availability","Item Availability → rental items → Export"],
+  ["stock","All inventory","Item Availability → all inventory → Export"],
+  ["cust","Customer list","Customers → customer list → Export (number, name, contact, phone, email, address)"]];
+const porDay=()=>{const d=new Date(),p=n=>String(n).padStart(2,"0");return p(d.getDate())+"-"+p(d.getMonth()+1)+"-"+d.getFullYear()};
+const porName=i=>`${porDay()} POR ${i+1} ${POR9[i][1]}`;
+function porWeeklyCard(handle){if(!(S.role==="admin"||(S.role==="manager"&&wtWho()==="manager")))return null;const isA=S.role==="admin";const ws=weekStart();
+  let open=true;try{open=localStorage.getItem("poc-por9-open")!=="0"}catch(_){}
+  const body=el("div",{style:"margin-top:12px"+(open?"":";display:none")});
+  const tog=el("button",{class:"btn sm",onclick:()=>{open=!open;body.style.display=open?"":"none";tog.textContent=open?"Hide":"Show files & steps";try{localStorage.setItem("poc-por9-open",open?"1":"0")}catch(_){}}},open?"Hide":"Show files & steps");
+  const who=isA?el("label",{class:"hint",style:"display:flex;align-items:center;gap:8px;margin:0"},"Who can see this card:",el("select",{class:"inp",style:"width:auto",onchange:e=>saveSettings({weeklyTools:e.target.value})},el("option",{value:"admin",selected:wtWho()==="admin"},"Admins only"),el("option",{value:"manager",selected:wtWho()==="manager"},"Admins + Managers"))):null;
+  const cust=el("span",{class:"pill p-idle",text:"…"});
+  S.db.doc("inv/custmeta").get().then(d=>{const m=d.exists?d.data():null;const ok=m&&m.at&&new Date(m.at)>=ws;cust.className="pill "+(ok?"p-ok":m?"p-idle":"p-bad");cust.textContent=ok?"✓ this week":m?"older":"not uploaded"}).catch(()=>{cust.textContent="—"});
+  const status=k=>{if(k==="cust")return cust;const u=POR[k]?(S.invUp||{})[k]:(S.avail||{})[k];const ok=u&&u.at&&new Date(u.at)>=ws;return pill(ok?"✓ this week":u?"older":"not uploaded",ok?"p-ok":u?"p-idle":"p-bad")};
+  const copyBtn=i=>el("button",{class:"btn sm",title:"Copy this file name",onclick:async e=>{const t=porName(i);try{await navigator.clipboard.writeText(t)}catch(_){const x=el("textarea",{style:"position:fixed;left:-9999px"});x.value=t;document.body.append(x);x.select();document.execCommand("copy");x.remove()}const b=e.currentTarget;b.textContent="✓ Copied";setTimeout(()=>{b.textContent="Copy name"},1500)}},"Copy name");
+  const rows=POR9.map(([k,l,where],i)=>el("tr",{},el("td",{class:"num",text:String(i+1)}),el("td",{},el("b",{text:l}),el("div",{class:"hint",style:"margin:2px 0 0",text:where})),el("td",{class:"mono",style:"white-space:nowrap",text:porName(i)}),el("td",{},copyBtn(i)),el("td",{},status(k))));
+  const tbl=el("div",{class:"tbl-wrap"},el("table",{},el("thead",{},el("tr",{},["#","File and where to find it in Point of Rental","Save as","","This week"].map(h=>el("th",{text:h})))),el("tbody",{},rows)));
+  const log=el("div");if(S.por9Log&&S.por9Log.length)log.append(el("div",{class:"card mt"},el("div",{class:"filters",style:"margin:0"},el("h3",{style:"flex:1;margin:0",text:"Last upload — customer list and unknown files"}),el("button",{class:"btn sm",onclick:()=>{S.por9Log=null;log.textContent=""}},"Clear")),S.por9Log.map(([t,c])=>el("p",{class:"hint",style:c?"color:"+c:null,text:t}))));
+  const upAll=async files=>{files=[...files];if(!files.length)return;const box=el("div",{class:"card mt"},el("h3",{text:"Checking "+files.length+" files…"}));log.replaceChildren(box);const say=(t,c)=>{const p=el("p",{class:"hint",style:c?"color:"+c:null,text:t});box.append(p);return p};
+    const known=[],custs=[],bad=[];
+    for(const f of files){try{const buf=await f.arrayBuffer();const text=/\.(csv|txt|xlsx|xls)$/i.test(f.name)?await fileText(f.name,buf):"";const fl=firstLine(text);
+        if(porType(fl)||/^\uFEFF?Key,Owned,In,/.test(fl))known.push(f);
+        else if(window.__pocIsCustomers&&await window.__pocIsCustomers(f))custs.push(f);
+        else bad.push(f.name)}catch(e){bad.push(f.name)}}
+    const msgs=[];
+    for(const f of custs){const st=say(f.name+" — saving customer list…");try{const n=await window.__pocUploadCustomers(f,st);msgs.push([`✓ ${f.name} — Customer list (${fmt(n)} customers)`,"var(--ok)"])}catch(e){msgs.push([`✗ ${f.name} — Customer list not saved: ${e.message||e}`,"var(--bad)"])}}
+    if(!custs.length)msgs.push(["No customer list in this upload (that's fine if it didn't change).",""]);
+    for(const n of bad)msgs.push([`✗ ${n} — not a Point of Rental export this page knows. Check you exported the right table or report.`,"var(--bad)"]);
+    msgs.push([`${known.length} of ${files.length} files go to Products (see “Last upload” below the slots).`,""]);
+    S.por9Log=msgs;if(known.length){say("Saving "+known.length+" Products files…");await handle(known)}else render(true)};
+  const fi=el("input",{type:"file",multiple:true,accept:".csv,.txt,.xlsx,.xls,text/csv",hidden:true,onchange:e=>{upAll(e.target.files);e.target.value=""}});
+  const dz=el("label",{class:"dropzone",style:"display:grid;place-items:center;gap:6px;text-align:center;padding:22px;border:2px dashed var(--acc);border-radius:14px;cursor:pointer;margin-top:12px"},(()=>{const i=icon("upload");i.setAttribute("style","width:30px;height:30px;flex:none");return i})(),el("b",{text:"Upload all POR files — drop the 9 files here, or click to choose them"}),el("span",{class:"hint",text:"Select all 9 at once (Ctrl+A in the folder). Each file is recognised by its columns and saved to the right place."}),fi);
+  dz.addEventListener("dragover",e=>{e.preventDefault();dz.style.background="rgba(var(--acc-rgb),.08)"});dz.addEventListener("dragleave",()=>{dz.style.background=""});dz.addEventListener("drop",e=>{e.preventDefault();dz.style.background="";upAll(e.dataTransfer.files)});
+  const ol=a=>el("ol",{style:"margin:6px 0 0;padding-left:20px"},a.map(x=>el("li",{style:"margin:3px 0"},x)));
+  body.append(el("h3",{style:"margin:0",text:"1. Export the 9 files in Point of Rental (porcloud Remote Desktop)"}),
+    ol(["Open each table or report below and click Export (CSV or Excel).","In the Save dialog, click “Copy name” here, then paste (Ctrl+V) as the file name. Save all 9 in one folder.","Copy the 9 files from the remote desktop to your PC (for example to Downloads)."]),tbl,
+    el("h3",{style:"margin:14px 0 0",text:"2. Upload them here"}),dz,log);
+  return el("div",{class:"card",style:"margin-bottom:14px"},el("div",{style:"display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px"},el("div",{},el("h3",{style:"margin:0",text:"Point of Rental — 9 weekly files"}),el("p",{class:"hint",style:"margin:2px 0 0",text:"File names to copy, and one upload for all 9."+(isA?" Visible to: "+(wtWho()==="manager"?"admins and managers.":"admins only."):"")})),el("div",{style:"display:flex;align-items:center;gap:10px;flex-wrap:wrap"},who,tog)),body)}
+
 INV_TABS.files=b=>{const host=el("div",{class:"mt"},loaderNode("Loading files…"));const out=el("div");const ws=weekStart();
   const handle=async(files,expect)=>{files=[...files];if(!files.length)return;S.invBusy=true;const log=el("div",{class:"card mt"},el("h3",{text:"Uploading"}));out.replaceChildren(log);out.scrollIntoView({behavior:"smooth",block:"nearest"});const line=t=>{const p=el("p",{class:"hint",text:t});log.append(p);return p};
     const por={};
@@ -3317,7 +3363,7 @@ INV_TABS.files=b=>{const host=el("div",{class:"mt"},loaderNode("Loading files…
       el("label",{class:"btn sm pri slot-btn"},icon("upload"),"Upload "+x.tbl,fi));
     c.addEventListener("dragover",e=>{e.preventDefault();c.classList.add("over")});c.addEventListener("dragleave",()=>c.classList.remove("over"));c.addEventListener("drop",e=>{e.preventDefault();c.classList.remove("over");handle(e.dataTransfer.files,k)});return c};
   const req=Object.entries(POR).filter(([,x])=>x.need),opt=Object.entries(POR).filter(([,x])=>!x.need);
-  b.append(el("h3",{class:"mt",text:"Point of Rental exports — required"}),el("div",{class:"grid g3 slots"},req.map(slot)),
+  b.append(...[porWeeklyCard(handle)].filter(Boolean),el("h3",{class:"mt",text:"Point of Rental exports — required"}),el("div",{class:"grid g3 slots"},req.map(slot)),
     el("h3",{class:"mt",text:"Point of Rental exports — optional (real lead times and vendor names)"}),el("div",{class:"grid g3 slots"},opt.map(slot)),availSlots(),
     el("p",{class:"hint mt",text:"Export each table from Point of Rental (Database Management → Database Table Viewer) as CSV or Excel. Each slot checks the file's column headings, so the file name doesn't matter. Upload only what changed — the dashboard re-uses the latest copy of the others. Sales lines, Contracts and Item master are due every Monday."}),out);
   // other files
@@ -4546,6 +4592,8 @@ render();
 /* ================= v27 revenue + clickable add-on ================= */
 (function(){
 'use strict';
+window.__pocUploadCustomers=(f,st)=>uploadCustomers(f,st);
+window.__pocIsCustomers=async f=>{let grid;if(/\.xlsx?$/i.test(f.name)){const X=await loadSheetJS();const wb=X.read(await f.arrayBuffer(),{type:'array'});grid=X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false,defval:''})}else grid=textRows(await f.text());for(const r of grid.slice(0,15)){const d=detectCols(r);if(d.name>=0&&(d.n>=0||d.phones.length||d.email>=0))return true}return false};
 const RV={d:null,p:null,err:null};
 const MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const money=n=>(n<0?'-$':'$')+Math.round(Math.abs(n)).toLocaleString();
