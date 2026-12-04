@@ -4346,8 +4346,10 @@ IC.pricing='<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 
 .prnav button.cat:hover{background:rgba(var(--acc-rgb),.08)}.prnav button.cat.on{background:var(--acc);color:#fff}.prnav button.cat .n{margin-left:auto;opacity:.7;font-size:12px}
 .prnav button.cat.off{opacity:.45;text-decoration:line-through}.prdisc{font:700 10.5px var(--f-lab);padding:1px 6px;border-radius:999px;background:var(--ok-soft);color:var(--ok)}
 .prco{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.prco .who{flex:1;min-width:240px}.prtree label{display:flex;gap:6px;align-items:center;margin:3px 0}`;document.head.append(st)})();
-const PR={list:null,cos:{},hist:[],at:null,by:"",sub:false,edit:false,draft:null,coKey:"",coName:"",cat:"all",q:"",tab:"list",cq:"",cf:"all"};
+const PR={min:(()=>{try{return JSON.parse(localStorage.getItem("poc-pr-min")||"{}")}catch(e){return {}}})(),list:null,cos:{},hist:[],at:null,by:"",sub:false,edit:false,draft:null,coKey:"",coName:"",cat:"all",q:"",tab:"list",cq:"",cf:"all"};
 const prClone=x=>JSON.parse(JSON.stringify(x));
+const prMinSave=()=>{try{localStorage.setItem("poc-pr-min",JSON.stringify(PR.min))}catch(e){}};
+const prMinBtn=(k,rerender)=>el("button",{class:"btn sm",title:PR.min[k]?"Expand":"Minimize","aria-label":PR.min[k]?"Expand":"Minimize","aria-expanded":PR.min[k]?"false":"true",onclick:e=>{e.stopPropagation();if(PR.min[k])delete PR.min[k];else PR.min[k]=1;prMinSave();rerender()}},PR.min[k]?"▼":"▲");
 const prAdmin=()=>S.role==="admin";
 const prCoKey=n=>"k_"+orKey(n).replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"");
 const prMoney=v=>v==null||v===""||isNaN(+v)?"":"$"+(+v).toLocaleString("en-CA",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -4382,7 +4384,14 @@ function prCompanies(){let list=[];try{list=orBuild().filter(r=>!r.internal)}cat
   return list.sort((a,b)=>a.name.localeCompare(b.name))}
 function prRec(key){if(!key)return null;try{return orBuild().find(r=>prCoKey(r.name)===key)||null}catch(e){return null}}
 const prEmail=r=>r?((r.cust&&r.cust.email)||((r.contacts||[]).find(c=>c.email)||{}).email||""):"";
-function prPickCo(name){PR.coName=name||"";PR.coKey=name?prCoKey(name):"";}
+function prPickCo(name){const was=PR.coName;PR.coName=name||"";PR.coKey=name?prCoKey(name):"";
+  if(name&&!was){PR.backTab=PR.tab;try{history.pushState({prCo:name},"",location.hash||"#pricing")}catch(e){}}}
+/* leave the company: back to standard prices and to the tab you came from (Companies keeps its search) */
+function prBack(){if(!PR.coName)return false;PR.coName="";PR.coKey="";PR.tab=PR.backTab||"list";PR.backTab=null;closeDrawer();render(true);window.scrollTo({top:0});return true}
+window.addEventListener("popstate",e=>{if(S.view==="pricing"&&PR.coName&&!(e.state&&e.state.prCo))prBack()});
+document.addEventListener("keydown",e=>{if(S.view!=="pricing"||!PR.coName||PR.edit)return;if(e.key!=="Escape"&&e.key!=="Backspace")return;
+  const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if($("#drawerHost .drawer"))return;e.preventDefault();
+  if(history.state&&history.state.prCo){try{history.back();return}catch(_){}}prBack()});
 async function prSaveCo(key,name,patch,msg){const cur=Object.assign({name},PR.cos[key]||{},patch,{at:new Date().toISOString(),by:prMe()});
   PR.cos[key]=cur;try{await S.db.doc("settings/pricingCo").set({cos:{[key]:cur}},{merge:true});if(msg)toast(msg);logAct("pricing",(msg||"Company prices saved")+": "+cur.name)}catch(e){toast("Not saved: "+((e&&e.message)||e))}}
 /* save the list and keep the version it replaces (last 15) so an admin can see what changed and roll back */
@@ -4402,7 +4411,7 @@ function prCheck(L){for(const d of L.depts){if(!String(d.name||"").trim())return
 VIEWS.pricing=v=>{prSub();if(typeof orEnsure==="function")orEnsure("pricing",()=>render(true));
   const L=prList(),adm=prAdmin(),rerender=()=>render(true);
   v.append(secH("Price list"+(L.title?" — "+L.title.replace(/^Customer Price List\s*/,""):""),"Prices by category. Choose a company in the Companies tab to see its own prices, then download Excel or PDF on the Expert Mobile pad — for one category, a few, or everything."+(PR.at?" Last changed "+new Date(PR.at).toLocaleDateString("en-CA",{year:"numeric",month:"short",day:"numeric"})+(PR.by?" by "+PR.by:"")+".":""),
-    el("button",{class:"btn",onclick:()=>prDlDrawer()},icon("dl"),"Choose what to download…")));
+    ));
   v.append(prCoBar(rerender));
   const tabs=[["list","Price list"],["companies","Companies"]].concat(adm?[["history","Changes & history"]]:[]);
   v.append(el("div",{class:"seg invtabs",style:"margin:14px 0"},tabs.map(([k,l])=>el("button",{class:PR.tab===k?"on":"",onclick:()=>{PR.tab=k;rerender()}},l))));
@@ -4421,20 +4430,32 @@ VIEWS.pricing=v=>{prSub();if(typeof orEnsure==="function")orEnsure("pricing",()=
   if(adm&&PR.edit)nav.append(el("button",{class:"btn sm",style:"margin-top:10px;width:100%",onclick:()=>{const n=prompt("New department name");if(!n)return;L.depts.push({id:prSlug(n,L,"d-"),name:n.trim(),cats:[{id:prSlug(n+" general",L,"c-"),name:"General",mode:"sale",items:[]}]});rerender()}},icon("plus"),"Add department"));
   const sel=PR.cat==="all"?null:new Set([PR.cat]);const pick=prPick(co,sel,PR.q);
   if(!pick.length)main.append(el("div",{class:"empty"},el("h3",{text:co&&sel&&!PR.q?"Hidden for "+PR.coName:"Nothing matches"}),el("p",{text:co&&sel&&!PR.q?"This category is switched off for this company (Company settings).":"Clear the search or pick another category."})));
-  for(const {d,cats} of pick){if(PR.cat==="all"||PR.edit)main.append(prDeptHead(d,cats,co,rerender));for(const {c,items} of cats)main.append(prCatCard(d,c,items,co,rerender))}
+  if(PR.cat==="all"&&pick.length)main.append(el("div",{style:"display:flex;gap:8px;justify-content:flex-end"},
+    el("button",{class:"btn sm",onclick:()=>{for(const {d,cats} of pick){PR.min["d:"+d.id]=1}prMinSave();rerender()}},"▲ Minimize all"),
+    el("button",{class:"btn sm",onclick:()=>{PR.min={};prMinSave();rerender()}},"▼ Expand all")));
+  for(const {d,cats} of pick){const all=PR.cat==="all"||PR.edit;if(all)main.append(prDeptHead(d,cats,co,rerender));if(all&&PR.min["d:"+d.id]&&!PR.q)continue;for(const {c,items} of cats)main.append(prCatCard(d,c,items,co,rerender))}
   if(L.terms)main.append(el("p",{class:"hint mt",text:L.terms}));
   v.append(el("div",{class:"prgrid"},nav,main))};
 
 /* "Pricing for" bar: which company the page, the downloads and the special prices are for */
-function prCoBar(rerender){const co=prCo(),adm=prAdmin();const rec=prRec(PR.coKey);
-  const who=el("div",{class:"who"},el("div",{class:"hint",text:"PRICING FOR"}),el("b",{style:"font-size:17px",text:PR.coName||"Standard prices (all customers)"}),
+function prCoBar(rerender){const co=prCo(),adm=prAdmin();const rec=prRec(PR.coKey);const L=prList();
+  const nCat=prAllCats(L).length,nItems=prPick(co,null,"").reduce((a,x)=>a+x.cats.reduce((b,y)=>b+y.items.length,0),0);
+  const ctx={key:PR.coKey,name:PR.coName,cats:null};
+  const who=el("div",{class:"who"},el("div",{class:"hint",text:"PRICING FOR"}),
+    el("div",{style:"display:flex;align-items:center;gap:8px;flex-wrap:wrap"},el("b",{style:"font-size:17px",text:PR.coName||"Standard prices (all customers)"}),
+      PR.coName?el("button",{class:"btn sm pri",title:"Back to all prices (Backspace or Esc)","aria-label":"Back",onclick:()=>{if(history.state&&history.state.prCo)history.back();else prBack()}},"← Back"):null),
     el("div",{class:"hint",text:PR.coName?[rec&&rec.porNum?"POR #"+rec.porNum:"",prEmail(rec),prCoSummary(co)].filter(Boolean).join(" · "):"Choose a company to see and download its own prices."}));
-  return el("div",{class:"card prco"+(prExpired(co)?" warn":"")},who,
+  const top=el("div",{class:"prco"},who,
     el("button",{class:"btn sm",onclick:()=>{PR.tab="companies";rerender()}},icon("companies"),PR.coName?"Change company":"Choose company"),
-    PR.coName?el("button",{class:"btn sm",onclick:()=>{prPickCo("");rerender()}},"Standard prices"):null,
-    PR.coName&&adm?el("button",{class:"btn sm",onclick:()=>prCoDrawer(PR.coKey,PR.coName)},icon("edit"),"Discounts & settings"):null,
-    el("button",{class:"btn sm",onclick:()=>prExcel({key:PR.coKey,name:PR.coName,cats:null})},icon("dl"),"Excel — all"),
-    el("button",{class:"btn sm pri",onclick:()=>prPdf({key:PR.coKey,name:PR.coName,cats:null})},icon("dl"),"PDF — all"))}
+    PR.coName&&adm?el("button",{class:"btn sm",onclick:()=>prCoDrawer(PR.coKey,PR.coName)},icon("edit"),"Discounts & settings"):null);
+  const both=async()=>{await prExcel(ctx);await prPdf(ctx)};
+  const dl=el("div",{style:"display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"},
+    el("div",{style:"flex:1;min-width:240px"},el("b",{text:"Download the full price list"}),el("div",{class:"hint",text:"All "+fmt(nCat)+" categories together ("+fmt(nItems)+" items) · "+(PR.coName?PR.coName+" prices":"standard prices")+" · on the Expert Mobile pad"})),
+    el("button",{class:"btn",onclick:()=>prExcel(ctx)},icon("dl"),"Excel"),
+    el("button",{class:"btn",onclick:()=>prPdf(ctx)},icon("dl"),"PDF"),
+    el("button",{class:"btn pri",onclick:both},icon("dl"),"Excel + PDF"),
+    el("button",{class:"btn sm",onclick:()=>prDlDrawer()},"Choose categories…"));
+  return el("div",{class:"card"+(prExpired(co)?" warn":"")},top,dl)}
 
 function prAdminBar(rerender){const bar=el("div",{class:"card",style:"display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px"});const L=prList();
   if(!PR.edit){bar.append(el("b",{text:"Admin:"}),el("button",{class:"btn sm pri",onclick:()=>{PR.draft=prClone(PR.list||PR_SEED);PR.edit=true;rerender()}},icon("edit"),"Edit prices & categories"),
@@ -4451,13 +4472,14 @@ function prAdminBar(rerender){const bar=el("div",{class:"card",style:"display:fl
   return bar}
 
 function prDeptHead(d,cats,co,rerender){const E=PR.edit,L=prList();const n=cats.reduce((a,x)=>a+x.items.length,0);
-  return el("div",{style:"display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:18px 0 6px"},
+  return el("div",{style:"display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:18px 0 6px;cursor:pointer",onclick:e=>{if(e.target.closest("button,input,select"))return;const k="d:"+d.id;if(PR.min[k])delete PR.min[k];else PR.min[k]=1;prMinSave();rerender()}},
     E?el("input",{class:"inp",value:d.name,style:"font-weight:700;font-size:16px;min-width:240px",onchange:e=>{d.name=e.target.value}}):el("h3",{style:"margin:0",text:d.name}),
     el("span",{class:"pill",text:fmt(cats.length)+" categories · "+fmt(n)+" items"}),el("span",{style:"flex:1"}),
     E?[el("button",{class:"btn sm",onclick:()=>{const t=prompt("New category in "+d.name);if(!t)return;const c={id:prSlug(t,L,"c-"),name:t.trim(),mode:"sale",items:[]};d.cats.push(c);PR.cat="all";rerender()}},icon("plus"),"Category"),
        el("button",{class:"btn sm",title:"Raise or lower every price in this department",onclick:()=>prBulk(d.cats,d.name,rerender)},"± %"),prMoveBtns(L.depts,d,rerender),
        el("button",{class:"btn sm",onclick:()=>{if(!confirm("Delete the department “"+d.name+"” and its "+n+" items?"))return;L.depts.splice(L.depts.indexOf(d),1);rerender()}},"Delete")]
-     :[el("button",{class:"btn sm",onclick:()=>prExcel({key:PR.coKey,name:PR.coName,cats:new Set(d.cats.map(c=>c.id))})},icon("dl"),"Excel"),el("button",{class:"btn sm",onclick:()=>prPdf({key:PR.coKey,name:PR.coName,cats:new Set(d.cats.map(c=>c.id))})},icon("dl"),"PDF")])}
+     :[el("button",{class:"btn sm",onclick:()=>prExcel({key:PR.coKey,name:PR.coName,cats:new Set(d.cats.map(c=>c.id))})},icon("dl"),"Excel"),el("button",{class:"btn sm",onclick:()=>prPdf({key:PR.coKey,name:PR.coName,cats:new Set(d.cats.map(c=>c.id))})},icon("dl"),"PDF")],
+    prMinBtn("d:"+d.id,rerender))}
 function prMoveBtns(arr,x,rerender){const i=arr.indexOf(x);return [el("button",{class:"btn sm",title:"Move up",disabled:i<=0,onclick:()=>{arr.splice(i,1);arr.splice(i-1,0,x);rerender()}},"↑"),el("button",{class:"btn sm",title:"Move down",disabled:i>=arr.length-1,onclick:()=>{arr.splice(i,1);arr.splice(i+1,0,x);rerender()}},"↓")]}
 /* bulk price change for one or more categories (edit mode) */
 function prBulk(cats,label,rerender){const p=prompt("Change every price in "+label+" by what percent?\nExample: 5 = 5% higher, -10 = 10% lower","5");if(p===null)return;const k=prNum(p);if(k==null||k<=-100){toast("Type a number like 5 or -10");return}
@@ -4476,7 +4498,8 @@ function prCatCard(d,c,items,co,rerender){const E=PR.edit,adm=prAdmin(),F=prFiel
        el("button",{class:"btn sm",onclick:()=>{c.items.push(c.mode==="rental"?{id:prNewId(L),name:"",code:"",unit:"",m:null,w:null,d:null}:{id:prNewId(L),name:"",code:"",unit:"",price:null});rerender();setTimeout(()=>{const x=[...document.querySelectorAll("input[data-new]")].pop();if(x)x.focus()},50)}},icon("plus"),"Item"),
        el("button",{class:"btn sm",onclick:()=>{if(!confirm("Delete the category “"+c.name+"” and its "+c.items.length+" items?"))return;d.cats.splice(d.cats.indexOf(c),1);PR.cat="all";rerender()}},"Delete")]
      :[el("div",{style:"flex:1;min-width:200px"},el("h3",{style:"margin:0",text:c.name}),el("div",{class:"hint",text:(one?d.name+" · ":"")+fmt(items.length)+" items"+(k?" · "+k+"% discount for "+PR.coName:"")})),
-       el("button",{class:"btn sm",onclick:dl("x")},icon("dl"),"Excel"),el("button",{class:"btn sm",onclick:dl("p")},icon("dl"),"PDF")]);
+       el("button",{class:"btn sm",onclick:dl("x")},icon("dl"),"Excel"),el("button",{class:"btn sm",onclick:dl("p")},icon("dl"),"PDF"),prMinBtn("c:"+c.id,rerender)]);
+  if(!E&&PR.min["c:"+c.id]&&!PR.q){h.style.marginBottom="0";h.style.cursor="pointer";h.addEventListener("click",e=>{if(e.target.closest("button"))return;delete PR.min["c:"+c.id];prMinSave();rerender()});return el("div",{class:"card",style:"margin-bottom:12px"},h)}
   const showCo=!!co&&!E;const coEdit=showCo&&adm;
   const th=["Item",c.mode==="rental"?"Includes":"Part #",...(c.mode==="rental"?[]:["Unit"]),...F.map(f=>f[1]+(showCo?" (standard)":"")),...(showCo?F.map(f=>f[1]+" — "+PR.coName):[]),...(E?[""]:[])];
   const tb=el("tbody");
