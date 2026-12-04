@@ -607,6 +607,7 @@ table.ptab input:focus{border-color:var(--acc);outline:none}
 .or-tip{margin-top:10px;padding:10px 12px;border:1px dashed var(--acc);border-radius:12px;background:var(--panel2);font-size:13px}
 .or-tip ol{margin:6px 0 8px 18px;padding:0}
 .or-pv{white-space:pre-wrap;font:13px/1.45 var(--f-body,system-ui);background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;max-height:420px;overflow:auto}
+.cd-k .kpi{min-height:0}.cd-pl{display:inline-flex;flex-wrap:wrap;gap:4px}.cd-p{font:600 10.5px var(--f-num,inherit);padding:2px 7px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}.cd-por{background:rgba(46,49,146,.12);color:#4f53d9}.cd-iconv{background:rgba(16,185,129,.14);color:#0f9a6c}.cd-jasper{background:rgba(124,58,237,.13);color:#7c3aed}.cd-hologram{background:rgba(245,158,11,.15);color:#b7791f}.cd-simplex{background:rgba(236,72,153,.13);color:#c0267a}.cd-contacts{background:rgba(100,116,139,.15);color:var(--muted)}.cd-manual{background:rgba(239,68,68,.12);color:#d03a3a}.cd-addr{display:inline-block;max-width:240px;white-space:normal;font-size:12px}.cd-form{grid-template-columns:repeat(2,minmax(0,1fr))}.cd-chk{display:flex;flex-wrap:wrap;gap:4px}.cd-person{display:grid;grid-template-columns:1.2fr .8fr 1fr 1.4fr auto auto;gap:6px;align-items:center;margin-bottom:6px}.cd-sbar{display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:6px 8px 6px 16px;border:1.5px solid var(--acc);border-radius:14px;background:var(--panel)}.cd-sbar>svg{width:20px;height:20px;color:var(--acc);flex:none}.cd-search{flex:1;border:0!important;background:transparent!important;font-size:16px!important;padding:10px 4px!important;box-shadow:none!important}.cd-search:focus{outline:none}.cd-dup{margin:8px 0;font-size:13px}.cd-dupr{display:flex;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)}.cd-dupr span:first-child{flex:1}@media(max-width:700px){.cd-person{grid-template-columns:1fr 1fr}.cd-form{grid-template-columns:1fr}}
 </style>
 <div class="app">
   <nav class="rail" id="rail" aria-label="Sections"></nav>
@@ -3914,21 +3915,23 @@ function orBilling(){if(OR._bill)return OR._bill;const P=OR.por;if(!P)return nul
   OR._bill={per,subItems,icls,lastDays};return OR._bill}
 
 /* ---------- one record per customer company: devices, SIMs, POR and contacts joined ---------- */
-function orBuild(){const m=M();const con=(OR.con&&OR.con.rows)||[];const B=orBilling();const ST=settings();const EXC=new Set((ST.excluded||[]).map(String));
+function orBuild(opt){const m=M();const con=(OR.con&&OR.con.rows)||[];const B=orBilling();const ST=settings();const EXC=new Set((ST.excluded||[]).map(String));
   const recs=[],byKey=new Map(),byCo=new Map();
   const mk=(name,co)=>{const r={name,key:orKey(name),co,devices:co?co.devices:[],sims:[],contacts:[],por:null,cust:null,kind:"customer",dealer:"",agent:co?co.agent:"",jasperOnly:!co};recs.push(r);if(r.key&&!byKey.has(r.key))byKey.set(r.key,r);if(co)byCo.set(co,r);return r};
   for(const co of m.companies)mk(co.name,co);
   for(const s of m.simList){if(s.company){const r=byCo.get(s.company);if(r){r.sims.push(s);continue}}const nm=String(s.customer||"").trim();if(!nm)continue;const k=orKey(nm);let r=byKey.get(k);if(!r)r=mk(nm,null);r.sims.push(s)}
   const findRec=name=>{const k=orKey(name);if(!k)return null;if(byKey.has(k))return byKey.get(k);const tk=new Set(k.split(" ").filter(w=>w.length>1));let best=null,bs=0;for(const r of recs){if(!r.key)continue;if(r.key.startsWith(k+" ")||k.startsWith(r.key+" ")){if(.9>bs){bs=.9;best=r}continue}const t2=new Set(r.key.split(" ").filter(w=>w.length>1));let i=0;tk.forEach(w=>{if(t2.has(w))i++});const sc=i/((tk.size+t2.size-i)||1);if(sc>bs){bs=sc;best=r}}return bs>=.8?best:null};
-  for(const c of con){const ib=/installed base/i.test(c.sheet||"");let r=findRec(c.co);if(!r&&c.por)r=recs.find(x=>x.porNum&&orCn(x.porNum)===orCn(c.por))||null;if(!r){if(ib)continue;r=mk(c.co,null)}r.contacts.push(Object.assign({from:ib?"EMC Installed Base (Lexi)":"Contact list (Rik)"},c));if(c.kind==="dealer"){r.kind="dealer";if(c.under)r.dealer=c.under}if(c.por&&!r.porNum)r.porNum=c.por}
+  for(const c of con){const ib=/installed base/i.test(c.sheet||"");let r=findRec(c.co);if(!r&&c.por)r=recs.find(x=>x.porNum&&orCn(x.porNum)===orCn(c.por))||null;if(!r){if(ib)continue;r=mk(c.co,null)}r.rik=1;r.contacts.push(Object.assign({from:ib?"EMC Installed Base (Lexi)":"Contact list (Rik)"},c));if(c.kind==="dealer"){r.kind="dealer";if(c.under)r.dealer=c.under}if(c.por&&!r.porNum)r.porNum=c.por}
+  for(const [id,fm] of Object.entries(S.fleet||{})){if(!fm||!fm.manual||!fm.company)continue;let r=findRec(fm.company);if(!r||r.co||r.mkey)r=mk(fm.company,null);r.mkey=id;r.manual=fm;if(fm.porNum&&!r.porNum)r.porNum=fm.porNum;if(fm.kind==="dealer")r.kind="dealer";if(fm.agent&&!r.agent)r.agent=fm.agent}
   for(const r of recs){const C=OR.cust;let cu=null;if(C&&C.list.length){if(r.porNum)cu=C.byNum.get(orCn(r.porNum))||null;if(!cu)cu=orFindCust(r.name)}r.cust=cu;if(cu&&!r.porNum)r.porNum=cu.n}
+  if(opt&&opt.all&&OR.cust&&OR.cust.list.length){const used=new Set(recs.map(r=>r.porNum&&orCn(r.porNum)).filter(Boolean));for(const cu of OR.cust.list){if(!cu.n||used.has(cu.n))continue;used.add(cu.n);const r=mk(cu.name||("POR customer #"+cu.n),null);r.porNum=cu.n;r.cust=cu;r.porOnly=true}}
   /* one Point of Rental customer = one company: fold records that share a POR # (e.g. "Conestoga" in iConvNet + "Conestoga Contracting" in Jasper) into the biggest one */
   {const byP=new Map();for(const r of recs){if(!r.porNum)continue;const k=orCn(r.porNum);if(!byP.has(k))byP.set(k,[]);byP.get(k).push(r)}
    for(const g of byP.values()){if(g.length<2)continue;g.sort((a,b)=>(b.devices.length+b.sims.length+b.contacts.length)-(a.devices.length+a.sims.length+a.contacts.length));const main=g[0];main.aka=main.aka||[];
      for(const o of g.slice(1)){main.devices=main.devices.concat(o.devices);main.sims=main.sims.concat(o.sims);main.contacts=main.contacts.concat(o.contacts);main.aka.push(o.name);if(o.kind==="dealer")main.kind="dealer";if(o.dealer&&!main.dealer)main.dealer=o.dealer;if(!main.agent&&o.agent)main.agent=o.agent;main.jasperOnly=main.jasperOnly&&o.jasperOnly;o.merged=true}}
    for(let i=recs.length-1;i>=0;i--)if(recs[i].merged)recs.splice(i,1)}
   for(const r of recs){const cu=r.cust;
-    r.fmKey=r.co?fmKey(r.co):"x"+normCo(r.name).slice(0,60);const fm=(S.fleet||{})[r.fmKey];
+    r.fmKey=r.co?fmKey(r.co):r.mkey||"x"+normCo(r.name).slice(0,60);const fm=(S.fleet||{})[r.fmKey];
     if(fm&&Array.isArray(fm.contacts)){r.master=fm;r.contacts=fm.contacts.map(c=>Object.assign({},c,{from:"Contact master"+(fm.cmBy?" ("+fm.cmBy+")":"")}))}
     else{if(fm&&fm.header&&(fm.header.contact||fm.header.phone||fm.header.email))r.contacts.push({from:"Fleet map",name:fm.header.contact||"",phone:fm.header.phone||"",email:fm.header.email||"",addr:fm.header.address||""});
     if(cu)r.contacts.push({from:"POR customer list (Masum)",co:cu.name,name:cu.contact||"",phone:[cu.phone,cu.phone2].filter(Boolean).join("; "),email:cu.email||"",addr:cu.addr||"",por:cu.n,office:!cu.contact});}
@@ -3941,7 +3944,7 @@ function orBuild(){const m=M();const con=(OR.con&&OR.con.rows)||[];const B=orBil
     const ph=new Set(),em=new Set(),nm=new Set();for(const c of r.contacts){String(c.phone||"").split(/[;\/]|\s{2,}/).map(orPhone).filter(Boolean).forEach(p=>ph.add(p));orMail(c.email).forEach(e=>em.add(e.toLowerCase()));if(c.name)nm.add(c.name.trim())}
     r.phones=[...ph];r.emails=[...em];r.names=[...nm];r.grp=(r.phones.length?"P":"")+(r.emails.length?"E":"");r.grp=r.grp==="PE"?"g1":r.grp==="E"?"g2":r.grp==="P"?"g3":"g4";
     r.active=r.dev.active+r.sim.active>0;r.excluded=r.co&&EXC.has(String(r.co.id));r.internal=orIsInternal(r.name)}
-  const list=recs.filter(r=>!r.excluded&&(r.co||r.dev.n||r.sim.n||r.contacts.length));OR._excluded=recs.filter(r=>r.excluded);list.sort((a,b)=>(b.dev.n+b.sim.n)-(a.dev.n+a.sim.n)||a.name.localeCompare(b.name));return list}
+  const list=recs.filter(r=>!r.excluded&&(r.co||r.dev.n||r.sim.n||r.contacts.length||r.manual||r.porOnly));OR._excluded=recs.filter(r=>r.excluded);list.sort((a,b)=>(b.dev.n+b.sim.n)-(a.dev.n+a.sim.n)||a.name.localeCompare(b.name));return list}
 const OR_INTERNAL=new Set(["Schombrutzki","Angus Family -Patrick","Snow Removal Angus","Inrico Canada","Expert Employee","Expert Mobile Demo","Expert Mobile Rental","Expert mobile USA","Expert Rental Storage","Expert Test","Inrico Demo","Inrico Rental","Inrico Rentals","Inrico Sales","Lime Lite","RikinExpert","Sales #2","Texas Welding","Used Devices","Waiting Room","Expert Other","Expert PoC","Expert PoC Demo","Expert PoC Sales","Expert PoC Rental","Expert Smarthub","Expert USA","Expert Mobile Communications","2G","Commande en préparation","Demo 1","Disabled Licences","OLD","IDC Demo","New Company","Dead Devices","Expired","Pause","Two Way Demo"].map(x=>orKey(x)));
 const orIsInternal=name=>{const k=orKey(name);return OR_INTERNAL.has(k)||((settings().outreach||{}).internal||[]).map(orKey).includes(k)||/^(expert( mobile| poc)?|inrico)\b.*\b(demo|rental|rentals|sales|storage|employee|test|other|smarthub|usa|communications|canada|poc)\b/.test(k)||/\b(demo|dead devices|used devices|waiting room)\b/.test(k)};
 const OR_G={g1:{l:"Phone ✓ · Email ✓",s:"Both",cls:"p-ok"},g2:{l:"Phone ✗ · Email ✓",s:"Email only",cls:"p-acc"},g3:{l:"Phone ✓ · Email ✗",s:"Phone only",cls:"p-warn"},g4:{l:"Phone ✗ · Email ✗",s:"No contact",cls:"p-bad"}};
@@ -4722,6 +4725,172 @@ async function prImport(file){const X=await loadXLSX().catch(e=>{toast(e.message
   if(!n)throw new Error("No items found in the sheet.");const gone=old.depts.flatMap(d=>d.cats.flatMap(c=>c.items)).filter(i=>!ids.has(i.id)).length;
   if(!confirm(`Load ${n} items in ${L.depts.length} departments from “${file.name}”?\n${added} new · ${gone} removed.\n\nThey open in the editor so you can check them — nothing is saved until you press Save.`))return;
   PR.draft=L;PR.edit=true;render(true)}catch(e){toast((e&&e.message)||String(e))}}
+
+/* ================= Companies directory: every company from every platform, add a company, fleet maps for added companies (v33) ================= */
+const CD_PL=[["por","Point of Rental","Customers in the Point of Rental customer list (admins and managers)"],["iconv","iConvNet (Inrico)","Companies in iConvNet, including those with no devices"],["jasper","Telus Jasper","Companies with Telus Jasper SIM cards"],["hologram","Hologram","Companies with Hologram SIM cards"],["simplex","Simplex","Companies with Simplex SIM cards"],["contacts","Contact list","Companies in the outreach contact lists (Rik's list, installed base)"],["manual","Added by hand","Companies your team added here"]];
+const CD_PLN=Object.fromEntries(CD_PL.map(p=>[p[0],p[1]]));
+const CD={q:"",pl:"all",kind:"all",tab:"all",recent:false};
+const cdKey=name=>"cm-"+normCo(name).slice(0,60);
+const cdManualDocs=()=>Object.entries(S.fleet||{}).filter(([k,d])=>d&&d.manual&&d.company);
+function cdPlat(r){const p=new Set();if(r.porNum||r.cust)p.add("por");if(r.co)p.add("iconv");for(const s of r.sims)if(["jasper","hologram","simplex"].includes(s.prov))p.add(s.prov);if(r.rik)p.add("contacts");if(r.manual){p.add("manual");for(const x of (r.manual.plat||[]))if(CD_PLN[x])p.add(x)}return CD_PL.map(x=>x[0]).filter(k=>p.has(k))}
+function cdList(){const L=orBuild({all:true});for(const r of L){r.pl=cdPlat(r);const m=r.manual||{},h=m.header||{},cu=r.cust||{};
+    r.addr=(r.contacts.find(c=>c.addr)||{}).addr||h.address||cu.addr||"";r.rep=r.agent||m.agent||cu.rep||"";r.porLast=cu.last||"";r.addedBy=m.createdBy||"";r.note=m.notes||""}return L}
+function cdMatch(r){const qq=qNorm(CD.q);if(CD.pl!=="all"&&(CD.pl==="multi"?r.pl.length<2:CD.pl==="nocontact"?r.grp!=="g4":!r.pl.includes(CD.pl)))return false;
+  if(CD.kind==="customer"&&(r.kind!=="customer"||r.internal))return false;if(CD.kind==="dealer"&&r.kind!=="dealer")return false;if(CD.kind==="internal"&&!r.internal)return false;if(CD.kind==="active"&&!r.active)return false;
+  if(CD.recent){const d=r.porLast?new Date(r.porLast):null;if(!(r.active||r.manual||(d&&Date.now()-d<365*864e5)))return false}
+  if(!qq)return true;return (r.name+" "+(r.aka||[]).join(" ")+" "+r.names.join(" ")+" "+r.phones.join(" ")+" "+r.emails.join(" ")+" "+(r.porNum||"")+" "+r.rep+" "+r.addr).toLowerCase().includes(qq)}
+const cdPills=r=>el("span",{class:"cd-pl"},...r.pl.map(k=>el("span",{class:"cd-p cd-"+k,title:CD_PLN[k],text:{por:"POR",iconv:"iConvNet",jasper:"Jasper",hologram:"Hologram",simplex:"Simplex",contacts:"Contacts",manual:"Added"}[k]})));
+function cdOpen(r,rerender){orCard(r);const hd=document.querySelector("#drawerHost .dr-h");if(!hd)return;const bx=el("div",{class:"filters",style:"margin:0 8px 0 0"});
+  if(r.manual&&orCanEdit())bx.append(el("button",{class:"btn sm pri",onclick:()=>cdForm(r.mkey,rerender)},"Edit company"));
+  if(r.co)bx.append(el("a",{class:"btn sm",href:"#fleet-"+r.co.id,onclick:closeDrawer},"Fleet map"));else if(r.manual)bx.append(el("a",{class:"btn sm",href:"#fleet-"+r.mkey.slice(1),onclick:closeDrawer},"Fleet map"));
+  if(r.co)bx.append(el("a",{class:"btn sm",href:"#co-"+r.co.id,onclick:closeDrawer},"Devices page"));
+  bx.append(el("span",{class:"cd-pl",style:"align-self:center"},cdPills(r)));hd.insertBefore(bx,hd.lastElementChild)}
+
+VIEWS.companies=v=>{const rerender=()=>render(true);orEnsure("companies",rerender);
+  const loading=(OR.conP&&!OR.con)||(OR.custP&&!OR.cust);const all=cdList();const shown=all.filter(cdMatch);const edit=orCanEdit();
+  v.append(secH("Companies","Every company we have, from every platform: Point of Rental, iConvNet, Telus Jasper, Hologram, Simplex, the contact list and companies added by hand. Click a number to filter, a company to open its details.",
+    edit?el("button",{class:"btn pri",onclick:()=>cdForm(null,rerender)},icon("plus"),"Add a company"):null,
+    el("button",{class:"btn",onclick:()=>cdExport(all)},icon("dl"),"Master customer list (.xlsx)")));
+  const big=el("input",{class:"inp cd-search",type:"search",id:"cdSearch",placeholder:"Search all companies — name, contact person, phone, email, POR #, address, sales rep…",value:CD.q,autocomplete:"off",
+    oninput:e=>{CD.q=e.target.value;CD._focus=1;clearTimeout(CD._t);CD._t=setTimeout(rerender,250)},
+    onkeydown:e=>{if(e.key==="Enter"){const L=CD.tab==="poc"?null:all.filter(cdMatch);if(L&&L.length===1){e.preventDefault();cdOpen(L[0],rerender)}}else if(e.key==="Escape"&&CD.q){CD.q="";rerender()}}});
+  v.append(el("div",{class:"cd-sbar"},icon("companies"),big,CD.q?el("button",{class:"btn sm",onclick:()=>{CD.q="";rerender()}},"Clear"):null));
+  if(CD._focus){CD._focus=0;setTimeout(()=>{const i=document.getElementById("cdSearch");if(i){i.focus();const n=i.value.length;i.setSelectionRange(n,n)}},0)}
+  v.append(el("div",{class:"seg invtabs",style:"margin-bottom:14px"},[["all","All companies ("+fmt(all.length)+")"],["poc","PoC devices ("+fmt(M().companies.length)+")"],["added","Added by hand ("+fmt(all.filter(r=>r.manual).length)+")"]].map(([k,l])=>el("button",{class:CD.tab===k?"on":"",onclick:()=>{CD.tab=k;rerender()}},l))));
+  if(loading)v.append(el("p",{class:"hint",text:"Loading the Point of Rental customer list and the contact list…"}));
+  if(CD.tab==="poc")return cdPoc(v);
+  if(CD.tab==="added")return cdAdded(v,all.filter(r=>r.manual&&(!CD.q||cdMatch(Object.assign({},r))||true)&&(()=>{const qq=qNorm(CD.q);return !qq||(r.name+" "+r.names.join(" ")+" "+r.phones.join(" ")+" "+r.emails.join(" ")+" "+(r.porNum||"")).toLowerCase().includes(qq)})()),rerender);
+  const cnt=k=>all.filter(r=>r.pl.includes(k)).length,setPl=k=>()=>{CD.pl=CD.pl===k?"all":k;rerender()};
+  const porNote=!orCanEdit()?"admins and managers only":!OR.cust||!OR.cust.list.length?"customer list not uploaded":fmt(OR.cust.list.length)+" in the POR list";
+  v.append(el("div",{class:"kpis cd-k"},kpi({label:"All companies",value:all.length,ic:"companies",cls:CD.pl==="all"?"solid":"",note:"each company counted once · click to show all",onClick:()=>{CD.pl="all";rerender()}}),
+    ...CD_PL.map(([k,l,h])=>kpi({label:l,value:cnt(k),ic:k==="por"?"money":k==="iconv"?"devices":k==="contacts"?"outreach":k==="manual"?"plus":"sims",cls:CD.pl===k?"solid":"",note:k==="por"?porNote:k==="iconv"?fmt(all.filter(r=>r.co&&!r.dev.n).length)+" with no devices":h,onClick:setPl(k)})),
+    kpi({label:"On 2 or more platforms",value:all.filter(r=>r.pl.length>1).length,ic:"compare",cls:CD.pl==="multi"?"solid":"",note:"the same company in several systems",onClick:setPl("multi")}),
+    kpi({label:"No phone or email",value:all.filter(r=>r.grp==="g4").length,ic:"alerts",cls:CD.pl==="nocontact"?"solid":"alarm",note:"add a contact so we can reach them",onClick:setPl("nocontact")})));
+  const ps=el("select",{class:"inp",onchange:e=>{CD.pl=e.target.value;rerender()}},[["all","All platforms"],...CD_PL.map(p=>[p[0],p[1]]),["multi","On 2+ platforms"],["nocontact","No phone or email"]].map(([k,l])=>el("option",{value:k,selected:CD.pl===k},l)));
+  const ks=el("div",{class:"seg"},[["all","All"],["customer","Customers"],["dealer","Dealers"],["active","Using our PoC"],["internal","Our accounts"]].map(([k,l])=>el("button",{class:CD.kind===k?"on":"",onclick:()=>{CD.kind=k;rerender()}},l)));
+  const rc=el("label",{class:"tg",style:"padding:6px 10px",title:"Hide Point of Rental customers with no activity in the last 12 months (unless they use our PoC service or were added by hand)"},el("input",{type:"checkbox",checked:CD.recent||null,onchange:e=>{CD.recent=e.target.checked;rerender()}}),el("span",{class:"knob"}),"Active in the last 12 months");
+  v.append(el("div",{class:"filters mt"},ps,ks,rc));
+  const cols=[{l:"Company",v:r=>r.name,f:r=>el("div",{},el("b",{text:r.name}),r.internal?el("span",{class:"pill p-warn",style:"margin-left:6px",text:"our account"}):r.kind==="dealer"?el("span",{class:"pill p-acc",style:"margin-left:6px",text:"dealer"}):null,r.aka?el("div",{class:"hint",text:"also: "+r.aka.join(", ")}):null)},
+    {l:"Platforms",v:r=>r.pl.length,f:cdPills},{l:"POR #",v:r=>r.porNum||"",f:r=>r.porNum||el("span",{class:"or-z",text:"—"})},
+    {l:"Contact",v:r=>r.names.join(", "),f:r=>r.names.length?el("span",{},...r.names.slice(0,3).map((n,i)=>[i?el("br"):null,n])):el("span",{class:"or-z",text:"—"})},
+    {l:"Phone",v:r=>r.phones.join(" "),f:r=>r.phones.length?el("span",{style:"white-space:nowrap"},...r.phones.slice(0,2).map((p,i)=>[i?el("br"):null,p])):el("span",{class:"or-z",text:"—"})},
+    {l:"Email",v:r=>r.emails.join(" "),f:r=>r.emails.length?el("span",{},...r.emails.slice(0,2).map((e,i)=>[i?el("br"):null,e])):el("span",{class:"or-z",text:"—"})},
+    {l:"Address",v:r=>r.addr,f:r=>r.addr?el("span",{class:"cd-addr",text:r.addr}):el("span",{class:"or-z",text:"—"})},
+    {l:"Devices",num:true,v:r=>r.dev.n},{l:"SIMs",num:true,v:r=>r.sim.n},{l:"Sales rep / agent",v:r=>r.rep},{l:"POR last activity",v:r=>r.porLast||"",f:r=>r.porLast||el("span",{class:"or-z",text:"—"})}];
+  v.append(el("div",{class:"card mt"},el("div",{class:"filters",style:"margin:0 0 8px"},el("b",{class:"invcount",text:fmt(shown.length)+(shown.length!==all.length?" of "+fmt(all.length):"")+" companies"}),el("span",{class:"hint",style:"flex:1",text:[CD.q?"Search: “"+CD.q+"”":"",CD.pl!=="all"?"Platform: "+(CD_PLN[CD.pl]||(CD.pl==="multi"?"on 2+ platforms":"no phone or email")):""].filter(Boolean).join(" · ")+(CD.q&&shown.length===1?" · press Enter to open it":"")}),
+      el("button",{class:"btn sm",onclick:()=>cdExport(shown,true)},icon("dl"),"Download this list (.xlsx)")),
+    table(cols,shown,{onRow:r=>cdOpen(r,rerender),sort:7,dir:-1,limit:400})));
+  v.append(el("p",{class:"hint mt",text:"One company can be in several systems — names are matched and Point of Rental customer numbers link them, so each company is counted once. Point of Rental-only customers are listed here only; Overview, Fleet map and Outreach keep counting the PoC companies (plus companies added by hand on Fleet map and Outreach)."}))};
+function cdPoc(v){const m=M();const qq=qNorm(CD.q);const cos=qq?m.companies.filter(c=>(c.name+" "+(c.agent||"")+" "+c.id).toLowerCase().includes(qq)):m.companies;
+  v.append(el("div",{class:"filters",style:"margin:0 0 10px"},el("span",{class:"hint",style:"flex:1",text:`${fmt(m.companies.length)} iConvNet companies${m.companies.some(c=>!c.n)?" — "+fmt(m.companies.filter(c=>!c.n).length)+" have no devices":""}. Click a row to open it, or a number for those devices.`}),el("button",{class:"btn sm",onclick:()=>exportCSV("Companies",["Company","Agent","Devices","Online","Active","Deactivated","Expiring","Match %","Idle SIMs","High alerts","Health %"],m.companies.map(c=>[c.name,c.agent,c.n,c.online,c.valid,c.deact,c.expiring,c.matchPct??"",c.waste,c.high,c.health??""]))},icon("dl"),"Export")));
+  v.append(table([{l:"Company",v:c=>c.name,f:c=>el("b",{text:c.name})},{l:"Agent",v:c=>c.agent},{l:"Devices",num:true,v:c=>c.n},{l:"Online",num:true,v:c=>c.online,f:c=>cellBtn(c.online,()=>DR.co(c,d=>d.online,"online"))},{l:"Active",num:true,v:c=>c.valid,f:c=>cellBtn(c.valid,()=>DR.co(c,d=>d.active,"active"))},{l:"Deactivated",num:true,v:c=>c.deact,f:c=>cellBtn(c.deact,()=>DR.co(c,d=>d.lic==="expired"||d.lic==="paused","deactivated"))},{l:"Expiring",num:true,v:c=>c.expiring,f:c=>cellBtn(c.expiring,()=>DR.co(c,d=>d.lic==="expiring","licences expiring"),true)},{l:"Match %",num:true,v:c=>c.matchPct??-1,f:c=>c.matchPct==null?"—":c.matchPct+"%"},{l:"Idle SIMs",num:true,v:c=>c.waste,f:c=>cellBtn(c.waste,()=>DR.co(c,d=>d.pair==="waste","SIMs to turn off"),true)},{l:"High alerts",num:true,v:c=>c.high},{l:"Health",num:true,v:c=>c.health??-1,f:c=>healthBar(c.health)}],cos,{onRow:c=>{location.hash="co-"+c.id},sort:9}));if(qq&&!cos.length)v.append(el("p",{class:"hint",text:"No PoC company matches “"+CD.q+"”. Try the All companies tab."}))}
+function cdAdded(v,rows,rerender){const edit=orCanEdit();
+  if(!rows.length){v.append(el("div",{class:"empty"},el("h3",{text:"No companies added yet"}),el("p",{text:"Add a company that is not in any of our systems yet — a new customer, a prospect, or a company you are setting up a fleet map for."}),edit?el("button",{class:"btn pri",onclick:()=>cdForm(null,rerender)},icon("plus"),"Add a company"):null));return}
+  v.append(table([{l:"Company",v:r=>r.name,f:r=>el("b",{text:r.name})},{l:"Platforms",v:r=>r.pl.length,f:cdPills},{l:"POR #",v:r=>r.porNum||""},{l:"Contact",v:r=>r.names.join(", ")},{l:"Phone",v:r=>r.phones.join(", ")},{l:"Email",v:r=>r.emails.join(", ")},{l:"Fleet map devices",num:true,v:r=>((S.fleet[r.mkey]||{}).devs||[]).length},
+    {l:"Added",v:r=>(r.manual.created||""),f:r=>el("span",{},r.manual.created?fmtDate(new Date(r.manual.created)):"—",r.addedBy?el("span",{class:"hint",text:" by "+r.addedBy}):null)},
+    {l:"",v:()=>0,f:r=>el("span",{class:"rowbtns"},edit?el("button",{class:"btn sm",onclick:e=>{e.stopPropagation();cdForm(r.mkey,rerender)}},"Edit"):null,el("a",{class:"btn sm",href:"#fleet-"+r.mkey.slice(1),onclick:e=>e.stopPropagation()},"Fleet map"))}],rows,{onRow:r=>cdOpen(r,rerender),sort:7,dir:-1}))}
+
+/* add / edit a company (saved to fleetmap/cm-<name> so it shows on Companies, Fleet map and Outreach) */
+function cdForm(id,after){if(!orCanEdit()){toast("Only admins and managers can add companies.");return}ensureFleet();
+  const base=id?(S.fleet[id]||{}):{};const h=base.header||{};let all=[];try{all=cdList()}catch(e){}
+  const host=$("#drawerHost");host.textContent="";document.body.style.overflow="hidden";
+  const inp=(l,val,o)=>{const i=el("input",Object.assign({class:"inp",value:val||""},o||{}));return [el("label",{},l,i),i]};
+  const [lN,iN]=inp("Company name *",base.company,{placeholder:"Exactly as the customer writes it"});
+  const [lP,iP]=inp("Point of Rental customer #",base.porNum,{placeholder:"optional"});
+  const [lA,iA]=inp("Sales rep / agent",base.agent||h.salesRep);
+  const [lAd,iAd]=inp("Address",h.address,{placeholder:"Street, city, province, postal code"});
+  const kind=el("select",{class:"inp"},[["customer","Customer"],["dealer","Dealer"],["prospect","Prospect (not a customer yet)"]].map(([k,l])=>el("option",{value:k,selected:(base.kind||"customer")===k},l)));
+  const pl=new Set(base.plat||[]);const plBox=el("div",{class:"cd-chk"},...CD_PL.filter(p=>p[0]!=="manual"&&p[0]!=="contacts").map(([k,l])=>el("label",{class:"tg",style:"padding:4px 10px"},el("input",{type:"checkbox",checked:pl.has(k)||null,onchange:e=>{e.target.checked?pl.add(k):pl.delete(k)}}),el("span",{class:"knob"}),l)),
+    el("label",{class:"tg",style:"padding:4px 10px"},el("input",{type:"checkbox",checked:pl.has("other")||null,onchange:e=>{e.target.checked?pl.add("other"):pl.delete("other")}}),el("span",{class:"knob"}),"Other"));
+  const notes=el("textarea",{class:"inp",rows:3,placeholder:"Anything the team should know (optional)"});notes.value=base.notes||"";
+  const people=(Array.isArray(base.contacts)&&base.contacts.length?base.contacts:[{name:h.contact||"",phone:h.phone||"",email:h.email||"",role:"",primary:true}]).map(c=>Object.assign({},c));
+  const pbox=el("div");const drawP=()=>{pbox.replaceChildren(...people.map((c,i)=>el("div",{class:"cd-person"},...[["name","Name"],["role","Role"],["phone","Phone / mobile"],["email","Email"]].map(([k,l])=>el("input",{class:"inp",placeholder:l,value:c[k]||"",type:k==="email"?"email":"text",oninput:e=>{c[k]=e.target.value}})),
+      el("label",{class:"hint",title:"Main contact (used on the fleet map and emails)"},el("input",{type:"radio",name:"cdpr",checked:c.primary||null,onchange:()=>{people.forEach(x=>x.primary=false);c.primary=true}}),"main"),
+      people.length>1?el("button",{class:"ibtn","aria-label":"Remove person",onclick:()=>{people.splice(i,1);if(!people.some(x=>x.primary))people[0].primary=true;drawP()}},icon("x")):null)),
+    el("button",{class:"btn sm",onclick:()=>{people.push({name:"",phone:"",email:"",role:""});drawP()}},icon("plus"),"Add another person"))};drawP();
+  const dup=el("div",{class:"cd-dup"});const msg=el("p",{class:"hint"});
+  const check=()=>{const k=orKey(iN.value);if(!k){dup.textContent="";return null}const ex=all.filter(r=>r.mkey!==id&&(r.key===k||(k.length>3&&(r.key||"").includes(k))||(r.porNum&&iP.value.trim()&&orCn(r.porNum)===orCn(iP.value)))).slice(0,6);
+    dup.replaceChildren(...(ex.length?[el("b",{text:ex.some(r=>r.key===k)?"This company is already in the list:":"Similar companies already in the list:"}),...ex.map(r=>el("div",{class:"cd-dupr"},el("span",{text:r.name}),cdPills(r),r.porNum?el("span",{class:"hint",text:"POR #"+r.porNum}):null,el("button",{class:"btn sm",onclick:()=>{closeDrawer();cdOpen(r,after)}},"Open")))]:[]));
+    return ex.find(r=>r.key===k)||null};
+  iN.addEventListener("input",check);iP.addEventListener("input",check);
+  const save=async(force)=>{const name=iN.value.trim();if(!name){msg.textContent="Enter the company name.";iN.focus();return}const same=check();
+    if(same&&!force){msg.replaceChildren(el("span",{class:"diff",text:`“${same.name}” is already in the list. Open it to add contacts, or `}),el("button",{class:"btn sm",onclick:()=>save(true)},"Add it anyway"));return}
+    const key=id||cdKey(name);if(!id&&S.fleet[key]&&!force){msg.textContent="A company with this name was already added by hand.";return}
+    const ps=people.map(c=>({name:(c.name||"").trim(),role:(c.role||"").trim(),phone:(c.phone||"").trim(),email:(c.email||"").trim(),primary:!!c.primary})).filter(c=>c.name||c.phone||c.email);const pr=ps.find(c=>c.primary)||ps[0]||{};
+    const now=new Date().toISOString(),me=(S.me&&S.me.name)||"";
+    const doc=Object.assign({},base,{manual:true,company:name,porNum:iP.value.trim(),kind:kind.value,agent:iA.value.trim(),plat:[...pl],notes:notes.value.trim(),
+      header:Object.assign({},h,{contact:pr.name||"",phone:pr.phone||"",email:pr.email||"",address:iAd.value.trim(),salesRep:iA.value.trim(),date:h.date||fmtDMY(new Date())}),
+      contacts:ps.map(c=>Object.assign({},c,{addr:c.primary?iAd.value.trim():""})),rows:base.rows||{},devs:base.devs||[],created:base.created||now,createdBy:base.createdBy||me,at:now,by:(S.me&&S.me.id)||null,cmAt:now,cmBy:me});
+    sv.disabled=true;msg.textContent="Saving…";
+    try{await w(S.db.doc("fleetmap/"+key),r=>r.set(doc));S.fleet[key]=doc;logAct("data",(id?"Edited":"Added")+" company · "+name);toast(id?"Company saved":"Company added");closeDrawer();if(after)after()}
+    catch(e){sv.disabled=false;msg.textContent=e&&e.code==="permission-denied"?"Your role cannot add companies — ask an admin.":"Not saved: "+((e&&e.message)||e)}};
+  const sv=el("button",{class:"btn pri",onclick:()=>save(false)},id?"Save changes":"Add company");
+  const del=id&&S.role==="admin"?el("button",{class:"btn",style:"margin-right:auto",onclick:async()=>{if(!confirm(`Remove “${base.company}” and its fleet map from the companies added by hand? This cannot be undone.`))return;try{await w(S.db.doc("fleetmap/"+id),r=>r.delete());delete S.fleet[id];logAct("data","Removed company · "+base.company);toast("Removed");closeDrawer();if(after)after()}catch(e){toast("Not removed: "+((e&&e.message)||e))}}},"Remove company"):null;
+  const box=el("div",{class:"drawer",role:"dialog","aria-modal":"true","aria-label":id?"Edit company":"Add a company"},el("div",{class:"dr-h"},el("div",{style:"flex:1"},el("h2",{text:id?"Edit "+(base.company||"company"):"Add a company"}),el("p",{text:"Shows on Companies, Fleet map and Outreach (contacts). Admins and managers can add and edit."})),el("button",{class:"ibtn",onclick:closeDrawer,"aria-label":"Close"},icon("x"))),
+    el("div",{class:"dr-body"},el("div",{class:"form cd-form"},lN,lP,el("label",{},"Type",kind),lA,lAd),dup,el("h4",{text:"Which platforms is this company on?"}),plBox,el("h4",{text:"Contacts"}),pbox,el("h4",{text:"Notes"}),notes,
+      el("div",{class:"filters mt"},del,msg,sv)));
+  host.append(el("div",{class:"scrim",onclick:closeDrawer}),box);setTimeout(()=>{iN.focus();check()},50)}
+
+/* master customer information list (.xlsx) */
+function cdExport(list,justShown){if(!can("export")){toast("Your role cannot download data.");return}const today=new Date().toISOString().slice(0,10);
+  xlsxBook(({X,wb,sheet,link})=>{const H=["Company","Platforms","No. of platforms","Type","POR customer #","Sales rep / agent","Contact people","Phones","Emails","Address","Contact group","iConvNet devices","Active devices","SIM cards","Active SIMs","Telus Jasper SIMs","Hologram SIMs","Simplex SIMs","Licences charged (POR)","SIMs charged (POR)","Billed last 12 months","POR last activity","Contact sources","Added by","Notes"];
+    const row=r=>{const b=r.bill||{},pc=p=>r.sims.filter(s=>s.prov===p).length;return [r.name,r.pl.map(k=>CD_PLN[k]).join(", "),r.pl.length,r.internal?"our account":r.manual&&r.manual.kind==="prospect"?"prospect":r.kind,r.porNum||"",r.rep,r.names.join("; "),r.phones.join("; "),r.emails.join("; "),r.addr,OR_G[r.grp].l,r.dev.n,r.dev.active,r.sim.n,r.sim.active,pc("jasper"),pc("hologram"),pc("simplex"),r.bill?b.lic:"",r.bill?b.sim:"",r.bill?Math.round(b.y12*100)/100:"",r.porLast,[...new Set(r.contacts.map(c=>c.from).filter(Boolean))].join("; "),r.addedBy,r.note]};
+    const W=[34,34,8,11,10,18,30,28,34,40,20,9,9,9,9,9,9,9,10,10,12,12,30,14,30];const sorted=[...list].sort((a,b)=>a.name.localeCompare(b.name));
+    const sheets=[["All companies",sorted],...CD_PL.map(([k,l])=>[l,sorted.filter(r=>r.pl.includes(k))]),["On 2+ platforms",sorted.filter(r=>r.pl.length>1)],["No phone or email",sorted.filter(r=>r.grp==="g4")]];
+    const S0=[["Master customer information list"],[`${justShown?"Filtered list":"Every company from every platform"} · ${today} · ${list.length} companies`],["Click a line to open its sheet."],[],["List","Companies",""],...sheets.map(([n,L])=>[n,L.length,"View →"]),[],
+      ["Contact groups","",""],...["g1","g2","g3","g4"].map(g=>[OR_G[g].l,list.filter(r=>r.grp===g).length,""]),[],["Each company is counted once: names are matched across systems and Point of Rental customer numbers link them."]];
+    const ws=sheet(S0,[34,12,10]);sheets.forEach(([n],i)=>{const sn=n.slice(0,31);link(ws,X.utils.encode_cell({r:5+i,c:0}),sn);link(ws,X.utils.encode_cell({r:5+i,c:2}),sn)});X.utils.book_append_sheet(wb,ws,"Summary");
+    for(const [n,L] of sheets){const s=sheet([H,...L.map(row)],W);s["!autofilter"]={ref:X.utils.encode_range({s:{r:0,c:0},e:{r:Math.max(1,L.length),c:H.length-1}})};X.utils.book_append_sheet(wb,s,n.slice(0,31))}
+    const people=[];for(const r of sorted)for(const c of r.contacts)people.push([r.name,r.pl.map(k=>CD_PLN[k]).join(", "),c.from||"",c.name||(c.office?"Main office / accounts":""),c.role||"",c.phone||"",c.email||"",c.addr||"",c.por||r.porNum||""]);
+    X.utils.book_append_sheet(wb,sheet([["Company","Platforms","Source","Contact","Role","Phone","Email","Address","POR #"],...people],[34,30,24,24,14,24,34,40,10]),"All contacts");
+  },`Master customer list ${today}.xlsx`);logAct("download","Master customer list · "+list.length+" companies")}
+
+/* Fleet map: companies added by hand */
+const CD_PROV={Telus:"jasper",Simplex:"simplex",Hologram:"hologram"};
+function cdCo(id,devs){const doc=S.fleet[id]||{};const R=doc.rows||{};devs=(devs||doc.devs||[]).filter(x=>x.imei||x.sim||x.rental||x.prov||x.fw||Object.keys(R[x.id]||{}).length);return {id:id.slice(1),name:doc.company||"",agent:doc.agent||"",manual:true,n:devs.length,devices:devs.map(x=>({id:x.id,imei:x.imei||"",sim:x.sim||"",simRaw:x.sim||"",name:x.rental||"",version:x.fw||"",simRec:x.prov?{prov:CD_PROV[x.prov]||"other",type:""}:null}))}}
+{const _vf=VIEWS.fleet;VIEWS.fleet=(v,r)=>{ensureFleet();if(r.id&&/^m-/.test(r.id))return cdFleetEditor(v,"c"+r.id);_vf(v,r);if(r.id)return;
+  const rerender=()=>render(true);const edit=orCanEdit();const docs=cdManualDocs().sort((a,b)=>a[1].company.localeCompare(b[1].company));
+  const hdr=v.querySelector(".sec-h .filters");if(hdr&&edit)hdr.prepend(el("button",{class:"btn pri",onclick:()=>cdForm(null,()=>{const k=cdManualDocs().map(x=>x[0]).sort((a,b)=>((S.fleet[b].created||"")>(S.fleet[a].created||""))?1:-1)[0];if(k)location.hash="fleet-"+k.slice(1);else rerender()})},icon("plus"),"New company"));
+  const cards=[...v.querySelectorAll(":scope > .card")];const anchor=cards.find(c=>(c.querySelector("h3")||{}).textContent==="Companies");
+  const card=el("div",{class:"card mt"},el("div",{class:"filters",style:"margin:0 0 6px"},el("h3",{style:"flex:1;margin:0",text:`Companies added by hand (${fmt(docs.length)})`}),
+      docs.length?el("button",{class:"btn sm",onclick:()=>pickFormat("Fleet maps — companies added by hand",docs.length,f=>fmDownload(docs.map(([k])=>cdCo(k)),f))},icon("dl"),"Download all"):null,
+      edit?el("button",{class:"btn sm",onclick:()=>cdForm(null,rerender)},icon("plus"),"New company"):null),
+    docs.length?table([{l:"Company",v:x=>x[1].company,f:x=>el("a",{href:"#fleet-"+x[0].slice(1),text:x[1].company})},{l:"Sales rep",v:x=>x[1].agent||""},{l:"Devices",num:true,v:x=>(x[1].devs||[]).length},{l:"Completed",num:true,v:x=>fmDone(cdCo(x[0]),x[1]),f:x=>healthBar(fmDone(cdCo(x[0]),x[1]))},{l:"Contact",v:x=>(x[1].header||{}).contact||""},{l:"Last edited",v:x=>x[1].at||"",f:x=>x[1].at?new Date(x[1].at).toLocaleDateString("en-CA",{dateStyle:"medium"}):"—"}],docs,{onRow:x=>{location.hash="fleet-"+x[0].slice(1)},sort:5,dir:-1})
+      :el("p",{class:"hint",text:"A new customer that is not in iConvNet yet? Click “New company” to create it and fill in its fleet map by hand."}));
+  if(anchor)anchor.before(card);else v.append(card)}}
+function cdFleetEditor(v,id){const base=S.fleet[id];if(!base){v.append(el("div",{class:"empty"},el("h3",{text:S.fleetSub&&Object.keys(S.fleet||{}).length?"Company not found":"Loading…"}),el("a",{href:"#fleet",text:"All fleet maps"})));return}
+  const edit=can("fleet")||orCanEdit();const st={header:Object.assign({date:fmtDMY(new Date())},base.header||{}),rows:JSON.parse(JSON.stringify(base.rows||{})),devs:JSON.parse(JSON.stringify(base.devs||[])),dirty:false,q:""};
+  const stat=el("span",{class:"chip",text:edit?"All changes saved":"View only"});let tmr=null;
+  const save=async()=>{clearTimeout(tmr);if(!st.dirty)return;stat.textContent="Saving…";const doc=Object.assign({},S.fleet[id]||{},{header:st.header,rows:st.rows,devs:st.devs,at:new Date().toISOString(),by:(S.me&&S.me.id)||null});
+    if(Array.isArray(doc.contacts)&&doc.contacts.length){const pr=doc.contacts.find(c=>c.primary)||doc.contacts[0];Object.assign(pr,{name:st.header.contact||pr.name,phone:st.header.phone||pr.phone,email:st.header.email||pr.email})}
+    try{await w(S.db.doc("fleetmap/"+id),r=>r.set(doc));S.fleet[id]=doc;st.dirty=false;stat.textContent="Saved "+new Date().toLocaleTimeString("en-CA",{timeStyle:"short"})}catch(e){stat.textContent="Not saved";toast(e&&e.code==="permission-denied"?"Your role cannot edit fleet maps — ask an admin.":"Not saved: "+((e&&e.message)||e))}};
+  const touch=()=>{st.dirty=true;stat.textContent="Unsaved changes…";clearTimeout(tmr);tmr=setTimeout(save,1200)};
+  const AUTO=["imei","sim","rental","prov","fw"];const COLS=FM_COLS.filter(c=>c[0]!=="n");
+  const getV=(d,k)=>AUTO.includes(k)?(d[k]||""):((st.rows[d.id]||{})[k]||"");
+  const setV=(d,k,val)=>{if(AUTO.includes(k)){d[k]=val}else{st.rows[d.id]=Object.assign({},st.rows[d.id],{[k]:val});if(!val)delete st.rows[d.id][k]}touch()};
+  const add=n=>{for(let i=0;i<n;i++)st.devs.push({id:"d"+Date.now().toString(36)+Math.random().toString(36).slice(2,6)});touch();draw()};
+  v.append(secH(base.company+" — fleet map",`Company added by hand · ${fmt(cdCo(id,st.devs).n)} devices · every column is yours to fill (this company is not in iConvNet).`,el("a",{class:"btn",href:"#fleet"},"← All fleet maps"),
+    edit?el("button",{class:"btn",onclick:()=>cdForm(id,()=>render(true))},"Company details"):null,
+    el("button",{class:"btn pri",onclick:async()=>{await save();pickFormat(base.company+" fleet map",st.devs.length,f=>fmDownload([cdCo(id)],f))}},icon("dl"),"Download"),stat));
+  v.append(el("div",{class:"card"},el("h3",{text:"Customer details"}),el("div",{class:"form"},el("label",{},"Customer name",el("input",{value:base.company,disabled:true})),FM_HEAD.map(([k,l])=>el("label",{},l,el("input",{type:k==="email"?"email":"text",value:st.header[k]||"",disabled:!edit?true:null,placeholder:k==="date"?"dd-mm-yyyy":"",oninput:e=>{st.header[k]=e.target.value;touch()}}))))));
+  const tbox=el("div");const q=el("input",{class:"inp",type:"search",placeholder:"Find a device, IMEI or SIM…",style:"flex:1",oninput:e=>{st.q=e.target.value;draw()}});
+  v.append(el("div",{class:"card mt"},el("h3",{text:"Devices"}),el("div",{class:"filters"},q,edit?el("button",{class:"btn sm pri",onclick:()=>add(1)},icon("plus"),"Add a device"):null,edit?el("button",{class:"btn sm",onclick:()=>add(10)},"Add 10 rows"):null),
+    edit?el("p",{class:"hint",text:"Tip: copy rows from Excel and paste them into any cell — new rows are added when needed. Enter / ↑ ↓ move between rows."}):null,tbox));
+  const draw=()=>{const qq=qNorm(st.q);const rs=st.devs.filter(d=>!qq||qHit([d.rental,d.imei,d.sim,getV(d,"sn"),getV(d,"notes")].join(" ").toLowerCase(),qq));const keys=COLS.map(c=>c[0]);
+    const tb=el("tbody");rs.forEach((d,ri)=>{const tr=el("tr",{},el("td",{class:"fm-auto",text:String(st.devs.indexOf(d)+1)}));
+      for(const [k,l,t] of COLS){const val=getV(d,k);let inp;
+        if(t==="select")inp=el("select",{disabled:!edit?true:null},["","Portable","Mobile","Base station","Dispatch"].map(o=>el("option",{value:o,selected:val===o},o||"—")));
+        else if(k==="prov")inp=el("select",{disabled:!edit?true:null},["","Telus","Simplex","Hologram"].map(o=>el("option",{value:o,selected:val===o},o||"—")));
+        else inp=el("input",{type:t==="date"?"date":"text",value:val,disabled:!edit?true:null});
+        inp.dataset.r=ri;inp.dataset.c=keys.indexOf(k);inp.addEventListener("change",e=>setV(d,k,e.target.value.trim()));
+        inp.addEventListener("paste",e=>{const t2=(e.clipboardData||{}).getData?e.clipboardData.getData("text/plain"):"";if(!/[\t\n]/.test(t2))return;e.preventDefault();const grid=t2.replace(/\r/g,"").replace(/\n$/,"").split("\n").map(x=>x.split("\t"));const c0=keys.indexOf(k);const r0=st.devs.indexOf(d);let n=0;
+          grid.forEach((line,dy)=>{while(!st.devs[r0+dy])st.devs.push({id:"d"+Date.now().toString(36)+Math.random().toString(36).slice(2,6)});const row=st.devs[r0+dy];line.forEach((cell,dx)=>{const ck=keys[c0+dx];if(ck){setV(row,ck,cell.trim());n++}})});toast(`${fmt(n)} cells pasted`);draw()});
+        inp.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key==="ArrowDown"||e.key==="ArrowUp"){const nx=tb.querySelector(`[data-r="${ri+(e.key==="ArrowUp"?-1:1)}"][data-c="${inp.dataset.c}"]`);if(nx){e.preventDefault();nx.focus();nx.select&&nx.select()}}});
+        tr.append(el("td",{class:"fm-cell"+(FM_REQ.includes(k)&&!val?" need":"")},inp))}
+      tr.append(el("td",{},edit?el("button",{class:"ibtn","aria-label":"Remove row",title:"Remove this device",onclick:()=>{if((d.imei||d.sim||d.rental)&&!confirm("Remove this device row?"))return;st.devs.splice(st.devs.indexOf(d),1);delete st.rows[d.id];touch();draw()}},icon("x")):null));tb.append(tr)});
+    tbox.replaceChildren(st.devs.length?el("div",{class:"tbl-wrap fm-wrap"},el("table",{class:"fm"},el("thead",{},el("tr",{},el("th",{class:"fm-auto",style:"min-width:44px",text:"#"}),COLS.map(([k,l,t,wd])=>el("th",{style:`min-width:${wd}px`,text:l+(FM_REQ.includes(k)?" *":"")})),el("th",{}))),tb)):el("p",{class:"hint",text:"No devices yet — click “Add a device”, or add 10 rows and paste from Excel."}),
+      el("p",{class:"hint",text:`${fmt(rs.length)} of ${fmt(st.devs.length)} devices shown · * required for “Complete” · completion ${fmDone(cdCo(id,st.devs),{header:st.header,rows:st.rows})}%`}))};
+  draw();window.addEventListener("hashchange",()=>save(),{once:true})}
 
 /* ================= boot ================= */
 render();
