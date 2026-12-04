@@ -4357,7 +4357,7 @@ const prNum=v=>{if(v==null)return null;const s=String(v).replace(/[$,\s%]/g,"");
 const prMe=()=>(S.me&&(S.me.email||S.me.name))||"";
 function prSub(){if(PR.sub||!S.db)return;PR.sub=true;const re=()=>{if(S.view==="pricing"&&!PR.edit&&!$("#drawerHost .drawer"))render(true)};
   S.db.doc("settings/pricing").onSnapshot(s=>{const d=s.exists?s.data():null;PR.list=d&&d.list&&d.list.depts?d.list:prClone(PR_SEED);PR.at=d&&d.at||null;PR.by=d&&d.by||"";re()},()=>{PR.list=PR.list||prClone(PR_SEED)});
-  S.db.doc("settings/pricingCo").onSnapshot(s=>{PR.cos=(s.exists&&s.data().cos)||{};re()},()=>{});
+  S.db.doc("settings/pricingCo").onSnapshot(s=>{PR.cos=(s.exists&&s.data().cos)||{};PR.cosOK=true;re()},()=>{});
   if(prAdmin())S.db.doc("settings/pricingHist").onSnapshot(s=>{PR.hist=(s.exists&&s.data().h)||[];if(PR.tab==="history")re()},()=>{})}
 const prList=()=>PR.edit&&PR.draft?PR.draft:(PR.list||PR_SEED);
 const prCoOf=(key,name)=>key?(PR.cos[key]||{name}):null;
@@ -4367,6 +4367,7 @@ const prSet=v=>v!=null&&v!=="";
 /* discount for one category: category discount, else department discount, else the company-wide discount */
 const prDisc=(co,d,c)=>{if(!co)return 0;if(c&&co.cdisc&&prSet(co.cdisc[c.id]))return +co.cdisc[c.id];if(co.ddisc&&prSet(co.ddisc[d.id]))return +co.ddisc[d.id];return +co.disc||0};
 function prEff(it,f,co,d,c){const o=co&&co.over&&co.over[it.id];if(o&&prSet(o[f]))return +o[f];const b=it[f];if(!prSet(b))return null;const k=prDisc(co,d,c);return k?Math.round(b*(1-k/100)*100)/100:+b}
+const prHasDisc=co=>!!(co&&(+co.disc||Object.values(co.ddisc||{}).some(x=>+x)||Object.values(co.cdisc||{}).some(x=>+x)||Object.keys(co.over||{}).length));
 const prCustom=(co,it)=>!!(co&&co.over&&co.over[it.id]&&Object.values(co.over[it.id]).some(prSet));
 const prFields=c=>c.mode==="rental"?[["m","Monthly","/mth"],["w","Weekly","/wk"],["d","Daily","/day"]]:[["price","Price",""]];
 const prAllCats=L=>L.depts.flatMap(d=>d.cats.map(c=>({d,c})));
@@ -4384,6 +4385,11 @@ function prCompanies(){let list=[];try{list=orBuild().filter(r=>!r.internal)}cat
   return list.sort((a,b)=>a.name.localeCompare(b.name))}
 function prRec(key){if(!key)return null;try{return orBuild().find(r=>prCoKey(r.name)===key)||null}catch(e){return null}}
 const prEmail=r=>r?((r.cust&&r.cust.email)||((r.contacts||[]).find(c=>c.email)||{}).email||""):"";
+async function prRemoveDisc(key,name){const co=PR.cos[key];if(!prHasDisc(co)){toast(name+" has no discount");return}
+  if(!confirm("Remove all discounts and special prices for "+name+"?\n\nThey go back to standard prices. Hidden categories, the note and the valid-until date stay.\nYou can add discounts again any time."))return;
+  await prSaveCo(key,name,{disc:0,ddisc:{},cdisc:{},over:{}},"Discounts removed for "+name);render(true)}
+/* remove the discount on one category only (overrides a department or company-wide discount with 0 for this category) */
+async function prRemoveCatDisc(key,name,c){const co=PR.cos[key]||{};const cdisc=prClone(co.cdisc||{});cdisc[c.id]=0;await prSaveCo(key,name,{cdisc},"No discount on "+c.name+" for "+name);render(true)}
 function prPickCo(name){const was=PR.coName;PR.coName=name||"";PR.coKey=name?prCoKey(name):"";
   if(name&&!was){PR.backTab=PR.tab;try{history.pushState({prCo:name},"",location.hash||"#pricing")}catch(e){}}}
 /* leave the company: back to standard prices and to the tab you came from (Companies keeps its search) */
@@ -4392,8 +4398,8 @@ window.addEventListener("popstate",e=>{if(S.view==="pricing"&&PR.coName&&!(e.sta
 document.addEventListener("keydown",e=>{if(S.view!=="pricing"||!PR.coName||PR.edit)return;if(e.key!=="Escape"&&e.key!=="Backspace")return;
   const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if($("#drawerHost .drawer"))return;e.preventDefault();
   if(history.state&&history.state.prCo){try{history.back();return}catch(_){}}prBack()});
-async function prSaveCo(key,name,patch,msg){const cur=Object.assign({name},PR.cos[key]||{},patch,{at:new Date().toISOString(),by:prMe()});
-  PR.cos[key]=cur;try{await S.db.doc("settings/pricingCo").set({cos:{[key]:cur}},{merge:true});if(msg)toast(msg);logAct("pricing",(msg||"Company prices saved")+": "+cur.name)}catch(e){toast("Not saved: "+((e&&e.message)||e))}}
+async function prSaveCo(key,name,patch,msg){if(!PR.cosOK){toast("Company prices are still loading — try again in a moment");return}const cur=Object.assign({name},PR.cos[key]||{},patch,{at:new Date().toISOString(),by:prMe()});
+  PR.cos[key]=cur;try{await S.db.doc("settings/pricingCo").set({cos:prClone(PR.cos)});if(msg)toast(msg);logAct("pricing",(msg||"Company prices saved")+": "+cur.name)}catch(e){toast("Not saved: "+((e&&e.message)||e))}}
 /* save the list and keep the version it replaces (last 15) so an admin can see what changed and roll back */
 async function prSaveList(L,what){const prev=PR.list;L.v=(+(prev&&prev.v)||0)+1;const at=new Date().toISOString();
   await S.db.doc("settings/pricing").set({list:L,at,by:prMe()});PR.list=prClone(L);
@@ -4403,8 +4409,8 @@ const prNewId=L=>"i"+String(L.next=(+L.next||1000)+1).padStart(3,"0");
 const prSlug=(t,L,pre)=>{let b=pre+String(t||"x").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,24)||pre+"x",k=b,n=2;const used=new Set(L.depts.flatMap(d=>[d.id,...d.cats.map(c=>c.id)]));while(used.has(k))k=b+"-"+n++;return k};
 const prCoActive=co=>!!(co&&(+co.disc||Object.values(co.ddisc||{}).some(prSet)||Object.values(co.cdisc||{}).some(prSet)||Object.keys(co.over||{}).length||(co.hide||[]).length||co.note||co.valid));
 function prCoSummary(co){if(!prCoActive(co))return "Standard prices";const L=prList();const p=[];if(+co.disc)p.push(co.disc+"% off everything");
-  for(const [k,x] of Object.entries(co.ddisc||{})){if(!prSet(x))continue;const d=L.depts.find(d=>d.id===k);if(d)p.push(x+"% off "+d.name)}
-  for(const [k,x] of Object.entries(co.cdisc||{})){if(!prSet(x))continue;const f=prAllCats(L).find(y=>y.c.id===k);if(f)p.push(x+"% off "+f.c.name)}
+  for(const [k,x] of Object.entries(co.ddisc||{})){if(!prSet(x)||!+x)continue;const d=L.depts.find(d=>d.id===k);if(d)p.push(x+"% off "+d.name)}
+  for(const [k,x] of Object.entries(co.cdisc||{})){if(!prSet(x)||!+x)continue;const f=prAllCats(L).find(y=>y.c.id===k);if(f)p.push(x+"% off "+f.c.name)}
   const n=Object.keys(co.over||{}).filter(k=>prCustom(co,{id:k})).length;if(n)p.push(n+" special price"+(n>1?"s":""));if((co.hide||[]).length)p.push((co.hide||[]).length+" hidden");if(co.valid)p.push((prExpired(co)?"EXPIRED ":"valid until ")+co.valid);return p.join(" · ")}
 function prCheck(L){for(const d of L.depts){if(!String(d.name||"").trim())return "A department has no name.";for(const c of d.cats){if(!String(c.name||"").trim())return "A category in "+d.name+" has no name.";for(const i of c.items)if(!String(i.name||"").trim())return "An item in "+d.name+" › "+c.name+" has no name."}}return null}
 
@@ -4447,7 +4453,8 @@ function prCoBar(rerender){const co=prCo(),adm=prAdmin();const rec=prRec(PR.coKe
     el("div",{class:"hint",text:PR.coName?[rec&&rec.porNum?"POR #"+rec.porNum:"",prEmail(rec),prCoSummary(co)].filter(Boolean).join(" · "):"Choose a company to see and download its own prices."}));
   const top=el("div",{class:"prco"},who,
     el("button",{class:"btn sm",onclick:()=>{PR.tab="companies";rerender()}},icon("companies"),PR.coName?"Change company":"Choose company"),
-    PR.coName&&adm?el("button",{class:"btn sm",onclick:()=>prCoDrawer(PR.coKey,PR.coName)},icon("edit"),"Discounts & settings"):null);
+    PR.coName&&adm?el("button",{class:"btn sm",onclick:()=>prCoDrawer(PR.coKey,PR.coName)},icon("edit"),prHasDisc(co)?"Discounts & settings":"Add discount"):null,
+    PR.coName&&adm&&prHasDisc(co)?el("button",{class:"btn sm",style:"border-color:var(--bad);color:var(--bad)",title:"Remove every discount and special price for this company",onclick:()=>prRemoveDisc(PR.coKey,PR.coName)},icon("x"),"Remove discounts"):null);
   const both=async()=>{await prExcel(ctx);await prPdf(ctx)};
   const dl=el("div",{style:"display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"},
     el("div",{style:"flex:1;min-width:240px"},el("b",{text:"Download the full price list"}),el("div",{class:"hint",text:"All "+fmt(nCat)+" categories together ("+fmt(nItems)+" items) · "+(PR.coName?PR.coName+" prices":"standard prices")+" · on the Expert Mobile pad"})),
@@ -4478,7 +4485,7 @@ function prDeptHead(d,cats,co,rerender){const E=PR.edit,L=prList();const n=cats.
     E?[el("button",{class:"btn sm",onclick:()=>{const t=prompt("New category in "+d.name);if(!t)return;const c={id:prSlug(t,L,"c-"),name:t.trim(),mode:"sale",items:[]};d.cats.push(c);PR.cat="all";rerender()}},icon("plus"),"Category"),
        el("button",{class:"btn sm",title:"Raise or lower every price in this department",onclick:()=>prBulk(d.cats,d.name,rerender)},"± %"),prMoveBtns(L.depts,d,rerender),
        el("button",{class:"btn sm",onclick:()=>{if(!confirm("Delete the department “"+d.name+"” and its "+n+" items?"))return;L.depts.splice(L.depts.indexOf(d),1);rerender()}},"Delete")]
-     :[el("button",{class:"btn sm",onclick:()=>prExcel({key:PR.coKey,name:PR.coName,cats:new Set(d.cats.map(c=>c.id))})},icon("dl"),"Excel"),el("button",{class:"btn sm",onclick:()=>prPdf({key:PR.coKey,name:PR.coName,cats:new Set(d.cats.map(c=>c.id))})},icon("dl"),"PDF")],
+     :[prAdmin()?el("button",{class:"btn sm",title:"Edit this department",onclick:()=>{PR.draft=prClone(PR.list||PR_SEED);PR.edit=true;PR.cat="all";delete PR.min["d:"+d.id];rerender()}},icon("edit"),"Edit"):null,el("button",{class:"btn sm",onclick:()=>prExcel({key:PR.coKey,name:PR.coName,cats:new Set(d.cats.map(c=>c.id))})},icon("dl"),"Excel"),el("button",{class:"btn sm",onclick:()=>prPdf({key:PR.coKey,name:PR.coName,cats:new Set(d.cats.map(c=>c.id))})},icon("dl"),"PDF")],
     prMinBtn("d:"+d.id,rerender))}
 function prMoveBtns(arr,x,rerender){const i=arr.indexOf(x);return [el("button",{class:"btn sm",title:"Move up",disabled:i<=0,onclick:()=>{arr.splice(i,1);arr.splice(i-1,0,x);rerender()}},"↑"),el("button",{class:"btn sm",title:"Move down",disabled:i>=arr.length-1,onclick:()=>{arr.splice(i,1);arr.splice(i+1,0,x);rerender()}},"↓")]}
 /* bulk price change for one or more categories (edit mode) */
@@ -4498,6 +4505,8 @@ function prCatCard(d,c,items,co,rerender){const E=PR.edit,adm=prAdmin(),F=prFiel
        el("button",{class:"btn sm",onclick:()=>{c.items.push(c.mode==="rental"?{id:prNewId(L),name:"",code:"",unit:"",m:null,w:null,d:null}:{id:prNewId(L),name:"",code:"",unit:"",price:null});rerender();setTimeout(()=>{const x=[...document.querySelectorAll("input[data-new]")].pop();if(x)x.focus()},50)}},icon("plus"),"Item"),
        el("button",{class:"btn sm",onclick:()=>{if(!confirm("Delete the category “"+c.name+"” and its "+c.items.length+" items?"))return;d.cats.splice(d.cats.indexOf(c),1);PR.cat="all";rerender()}},"Delete")]
      :[el("div",{style:"flex:1;min-width:200px"},el("h3",{style:"margin:0",text:c.name}),el("div",{class:"hint",text:(one?d.name+" · ":"")+fmt(items.length)+" items"+(k?" · "+k+"% discount for "+PR.coName:"")})),
+       k&&adm?el("button",{class:"btn sm",style:"border-color:var(--bad);color:var(--bad)",title:"No discount on this category for "+PR.coName,onclick:()=>prRemoveCatDisc(PR.coKey,PR.coName,c)},icon("x"),"Remove "+k+"% discount"):null,
+       adm?el("button",{class:"btn sm",title:"Edit this category's items and prices",onclick:()=>{PR.draft=prClone(PR.list||PR_SEED);PR.edit=true;PR.cat=c.id;delete PR.min["c:"+c.id];rerender();window.scrollTo({top:0})}},icon("edit"),"Edit"):null,
        el("button",{class:"btn sm",onclick:dl("x")},icon("dl"),"Excel"),el("button",{class:"btn sm",onclick:dl("p")},icon("dl"),"PDF"),prMinBtn("c:"+c.id,rerender)]);
   if(!E&&PR.min["c:"+c.id]&&!PR.q){h.style.marginBottom="0";h.style.cursor="pointer";h.addEventListener("click",e=>{if(e.target.closest("button"))return;delete PR.min["c:"+c.id];prMinSave();rerender()});return el("div",{class:"card",style:"margin-bottom:12px"},h)}
   const showCo=!!co&&!E;const coEdit=showCo&&adm;
@@ -4580,7 +4589,7 @@ function prCoDrawer(key,name){const host=$("#drawerHost");host.textContent="";do
   const box=el("div",{class:"drawer",role:"dialog","aria-modal":"true","aria-label":"Pricing for "+name},
     el("div",{class:"dr-h"},el("div",{style:"flex:1"},el("h2",{text:"Pricing for "+name}),el("p",{text:"The most specific discount wins: category, then department, then everything. A special price typed in the list always wins. Unticked departments and categories are left out of this company's page, Excel and PDF."})),el("button",{class:"ibtn",onclick:closeDrawer,"aria-label":"Close"},icon("x"))),
     el("div",{style:"padding:16px;overflow:auto;flex:1"},
-      el("div",{style:"display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px"},el("b",{text:"Discount on everything (%)"}),disc,el("b",{text:"Prices valid until"}),valid),
+      el("div",{style:"display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px"},el("b",{text:"Discount on everything (%)"}),disc,el("button",{class:"btn sm",title:"Clear every discount box (special prices stay)",onclick:()=>{disc.value="";Object.values(dIn).forEach(i=>i.value="");Object.values(cIn).forEach(i=>i.value="");toast("Discount boxes cleared — press Save")}},icon("x"),"Clear all discounts"),el("b",{text:"Prices valid until"}),valid),
       others.length?el("div",{style:"margin-bottom:10px"},copySel):null,rows,el("b",{text:"Note on the Excel and PDF"}),note,
       el("div",{style:"display:flex;gap:8px;justify-content:space-between;margin-top:12px;flex-wrap:wrap"},
         el("button",{class:"btn",onclick:async()=>{if(!confirm("Remove all special pricing for "+name+"? They go back to standard prices."))return;await prSaveCo(key,name,{disc:0,ddisc:{},cdisc:{},over:{},hide:[],note:"",valid:""},"Back to standard prices");closeDrawer();render(true)}},"Back to standard prices"),
@@ -4624,23 +4633,27 @@ async function prExcel(ctx){let XJ;try{XJ=await prLoadExcelJS()}catch(e){toast(e
     R(2,"PRICE LIST"+(scope?" · "+scope.toUpperCase():""),{name:"Arial",size:9,bold:true,color:{argb:NAVY}});R(3,L.title||"Customer Price List",{name:"Arial",size:14,bold:true,color:{argb:INK}});
     R(4,ctx.name?"Prepared for "+ctx.name:"Standard customer prices",{name:"Arial",size:10,color:{argb:"FF555555"}});R(5,prToday()+(L.effective?"  ·  Effective "+L.effective:"")+(co&&co.valid?"  ·  Valid until "+co.valid:""),{name:"Arial",size:9,color:{argb:GREY}});
     let r=8;if(heading){ws.mergeCells(r,1,r,n);const c=ws.getCell(r,1);c.value=heading;c.font={name:"Arial",size:16,bold:true,color:{argb:INK}};ws.getRow(r).height=24;r+=2}return r};
-  const hdr=(ws,r,vals)=>{vals.forEach((v,i)=>{const c=ws.getCell(r,i+1);c.value=v;c.font={name:"Arial",size:10,bold:true,color:{argb:"FFFFFFFF"}};c.fill={type:"pattern",pattern:"solid",fgColor:{argb:NAVY}};c.alignment={horizontal:i>=2&&!(vals.length===4&&i===3)?"right":"left",vertical:"middle"}});ws.getRow(r).height=20};
+  const hdr=(ws,r,vals)=>{vals.forEach((v,i)=>{const c=ws.getCell(r,i+1);c.value=v;c.font={name:"Arial",size:10,bold:true,color:{argb:"FFFFFFFF"}};c.fill={type:"pattern",pattern:"solid",fgColor:{argb:NAVY}};c.alignment={horizontal:i>=2&&v!=="Unit"?"right":"left",vertical:"middle"}});ws.getRow(r).height=20};
   const body=(ws,r,vals,money)=>{vals.forEach((v,i)=>{const c=ws.getCell(r,i+1);c.value=v===""?null:v;c.font={name:"Arial",size:10,color:{argb:i===1?"FF6E6E6E":"FF282828"},bold:money.includes(i)};c.border={bottom:{style:"thin",color:{argb:LINE}}};c.alignment={vertical:"top",wrapText:i<2,horizontal:money.includes(i)?"right":"left"};if(money.includes(i)&&typeof v==="number")c.numFmt=MON})};
   const terms=(ws,r,n)=>{ws.mergeCells(r,1,r,n);const c=ws.getCell(r,1);c.value=L.terms||"";c.font={name:"Arial",size:9,italic:true,color:{argb:GREY}};c.alignment={wrapText:true};ws.getRow(r).height=26};
+  const cmp=prHasDisc(co);   // company with a discount: show the standard price next to its price
   const catBlock=(ws,r,d,c,items)=>{const t=ws.getCell(r,1);t.value=c.name.toUpperCase();t.font={name:"Arial",size:11,bold:true,color:{argb:NAVY}};ws.getRow(r).height=20;const k=prDisc(co,d,c);if(k){const x=ws.getCell(r,2);x.value=k+"% discount applied";x.font={name:"Arial",size:9,color:{argb:NAVY}}}r++;
-    const F=prFields(c);if(c.mode==="rental"){hdr(ws,r,["Equipment","Includes",...F.map(f=>f[1])]);r++;for(const it of items){body(ws,r,[it.name,it.unit||"",...F.map(([kk])=>{const v=prEff(it,kk,co,d,c);return v==null?"—":v})],[2,3,4]);r++}}
-    else{hdr(ws,r,["Item","Part #","Price","Unit"]);r++;for(const it of items){const v=prEff(it,"price",co,d,c);body(ws,r,[it.name,it.code||"",v==null?"—":v,it.unit||""],[2]);r++}}return r+1};
+    const F=prFields(c);const yours=ctx.name?"Your price":"Price";
+    if(c.mode==="rental"){const H=["Equipment","Includes"],mon=[];F.forEach(([kk,l])=>{if(cmp){H.push(l+" standard",l+" — your price");mon.push(H.length-2,H.length-1)}else{H.push(l);mon.push(H.length-1)}});hdr(ws,r,H);r++;
+      for(const it of items){const row=[it.name,it.unit||""];F.forEach(([kk])=>{const v=prEff(it,kk,co,d,c);if(cmp)row.push(prSet(it[kk])?+it[kk]:"—");row.push(v==null?"—":v)});body(ws,r,row,mon);if(cmp)F.forEach((f,j)=>{const cc=ws.getCell(r,3+2*j);cc.font={name:"Arial",size:10,color:{argb:"FF8A8A8A"}}});r++}}
+    else{const H=cmp?["Item","Part #","Standard price",yours,"Unit"]:["Item","Part #","Price","Unit"];hdr(ws,r,H);r++;
+      for(const it of items){const v=prEff(it,"price",co,d,c);if(cmp){body(ws,r,[it.name,it.code||"",prSet(it.price)?+it.price:"—",v==null?"—":v,it.unit||""],[2,3]);ws.getCell(r,3).font={name:"Arial",size:10,color:{argb:"FF8A8A8A"}}}else body(ws,r,[it.name,it.code||"",v==null?"—":v,it.unit||""],[2]);r++}}return r+1};
   const nCats=pick.reduce((a,x)=>a+x.cats.length,0);
   if(nCats>1){const ws=wb.addWorksheet("Summary");let r=pad(ws,[44,52,12,12,12],null);
-    const meta=[["PREPARED BY","Expert Mobile Communications Ltd."],["PREPARED FOR",ctx.name||"All customers"],["DATE",prToday()],["EFFECTIVE",L.effective||""],co&&co.valid?["VALID UNTIL",co.valid]:null,co&&co.note?["NOTE",co.note]:null].filter(Boolean);
+    const meta=[["PREPARED BY","Expert Mobile Communications Ltd."],["PREPARED FOR",ctx.name||"All customers"],["DATE",prToday()],["EFFECTIVE",L.effective||""],co&&co.valid?["VALID UNTIL",co.valid]:null,co&&co.note?["NOTE",co.note]:null,cmp?["PRICES","Standard price and "+ctx.name+"'s price side by side"]:null].filter(Boolean);
     for(const [k,v] of meta){const a=ws.getCell(r,1),b=ws.getCell(r,2);a.value=k;a.font={name:"Arial",size:8,bold:true,color:{argb:GREY}};b.value=v;b.font={name:"Arial",size:10};b.alignment={wrapText:true};r++}
     r++;hdr(ws,r,["Department","Categories","Items"]);ws.getCell(r,2).alignment={horizontal:"left"};r++;
     for(const {d,cats} of pick){body(ws,r,[d.name,cats.map(x=>x.c.name).join(", "),cats.reduce((a,x)=>a+x.items.length,0)],[]);ws.getCell(r,2).alignment={wrapText:true,vertical:"top"};ws.getCell(r,3).alignment={horizontal:"right",vertical:"top"};r++}
     r++;terms(ws,r,5)}
   const used=new Set(["Summary"]);const sheetName=t=>{let nm=t.replace(/[\\/?*\[\]:]+/g,"-").slice(0,31).trim()||"Sheet";let k2=2;while(used.has(nm))nm=nm.slice(0,28)+" "+k2++;used.add(nm);return nm};
   const perCat=pick.length===1;   // one department: a sheet per category; several: a sheet per department
-  for(const {d,cats} of pick){if(perCat){for(const {c,items} of cats){const ws=wb.addWorksheet(sheetName(c.name));let r=pad(ws,[50,30,14,14,14],c.name);r=catBlock(ws,r,d,c,items);if(nCats===1&&co&&co.note){ws.mergeCells(r,1,r,5);const x=ws.getCell(r,1);x.value="Note: "+co.note;x.font={name:"Arial",size:10,color:{argb:INK}};r+=2}terms(ws,r,5)}continue}
-    const ws=wb.addWorksheet(sheetName(d.name));let r=pad(ws,[50,30,14,14,14],d.name);for(const {c,items} of cats)r=catBlock(ws,r,d,c,items);terms(ws,r,5)}
+  for(const {d,cats} of pick){if(perCat){for(const {c,items} of cats){const ws=wb.addWorksheet(sheetName(c.name));let r=pad(ws,cmp&&c.mode==="rental"?[40,26,12,13,12,13,12,13]:[50,30,14,14,14],c.name);r=catBlock(ws,r,d,c,items);if(nCats===1&&co&&co.note){ws.mergeCells(r,1,r,5);const x=ws.getCell(r,1);x.value="Note: "+co.note;x.font={name:"Arial",size:10,color:{argb:INK}};r+=2}terms(ws,r,5)}continue}
+    const ws=wb.addWorksheet(sheetName(d.name));let r=pad(ws,cmp&&cats.some(x=>x.c.mode==="rental")?[40,26,12,13,12,13,12,13]:[50,30,14,14,14],d.name);for(const {c,items} of cats)r=catBlock(ws,r,d,c,items);terms(ws,r,5)}
   const buf=await wb.xlsx.writeBuffer();await saveFile(prFile(ctx)+".xlsx",new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));if(typeof logAct==="function")logAct("pricing","Excel price list: "+(ctx.name||"standard")+(scope?" · "+scope:""))}
 /* the Expert Mobile pad: navy bar, logo, watermark, footer — same look as the company proposal pad */
 const PR_NAVY=[46,49,146],PR_INK=[31,35,84];
@@ -4661,18 +4674,25 @@ async function prPdf(ctx){let J;try{J=await orLoadPdf()}catch(e){toast(e.message
   const sub=doc.splitTextToSize((L.title||"Customer Price List")+" — "+(ctx.name?"prices prepared for "+ctx.name:"standard customer prices")+".",W-2*M-60);doc.text(sub,M,y);y+=sub.length*14+16;
   doc.setDrawColor(...PR_NAVY);doc.setLineWidth(2.5);doc.line(M,y,M+55,y);y+=26;
   const rec=prRec(ctx.key),cu=rec&&rec.cust;
-  const meta=[["PREPARED BY","Expert Mobile Communications Ltd."],["PREPARED FOR",ctx.name||"All customers"],cu&&cu.addr?["ADDRESS",cu.addr]:null,["CATEGORIES",pick.map(x=>x.d.name+": "+x.cats.map(y=>y.c.name).join(", ")).join("  ·  ")],["DATE",prToday()],["EFFECTIVE",L.effective||""],co&&co.valid?["VALID UNTIL",co.valid]:null,co&&co.note?["NOTE",co.note]:null].filter(Boolean);
+  const meta=[["PREPARED BY","Expert Mobile Communications Ltd."],["PREPARED FOR",ctx.name||"All customers"],cu&&cu.addr?["ADDRESS",cu.addr]:null,["CATEGORIES",pick.map(x=>x.d.name+": "+x.cats.map(y=>y.c.name).join(", ")).join("  ·  ")],["DATE",prToday()],["EFFECTIVE",L.effective||""],co&&co.valid?["VALID UNTIL",co.valid]:null,co&&co.note?["NOTE",co.note]:null,prHasDisc(co)?["PRICES","Standard price and "+ctx.name+"'s price side by side"]:null].filter(Boolean);
   for(const [k,val] of meta){if(y>H-90)break;doc.setFont("helvetica","bold");doc.setFontSize(8);doc.setTextColor(150);doc.text(k,M,y,{charSpace:1});doc.setFont("helvetica","normal");doc.setFontSize(10);doc.setTextColor(40);const vv=doc.splitTextToSize(String(val),W-M-170).slice(0,12);doc.text(vv,M+120,y);y+=Math.max(1,vv.length)*13+6}
   y+=8;doc.setFontSize(9);doc.setTextColor(110);doc.text(doc.splitTextToSize(L.terms||"",W-2*M),M,y);doc.setTextColor(0);
   /* one category: put the table on the first page; otherwise a page per department */
   const drawCat=(d,c,items,yy)=>{if(yy>H-130){doc.addPage();prPad(doc,false,ctx.name,scope);yy=top+14}
     doc.setFont("helvetica","bold");doc.setFontSize(11);doc.setTextColor(...PR_NAVY);doc.text(c.name.toUpperCase(),M,yy,{charSpace:.6});const k=prDisc(co,d,c);if(k){doc.setFont("helvetica","normal");doc.setFontSize(9);doc.text(k+"% discount applied",W-M,yy,{align:"right"})}doc.setTextColor(0);yy+=6;
-    const F=prFields(c);const rental=c.mode==="rental";
-    const body=items.map(it=>{if(rental)return [it.name+(it.unit?"\n"+it.unit:""),...F.map(([kk])=>{const v=prEff(it,kk,co,d,c);return v==null?"—":prMoney(v)})];const v=prEff(it,"price",co,d,c);return [it.name,it.code||"",v==null?"—":prMoney(v)+(it.unit?" "+it.unit:"")]});
-    doc.autoTable({startY:yy,head:[rental?["Equipment",...F.map(f=>f[1])]:["Item","Part #","Price"]],body,theme:"plain",margin:{left:M,right:M,top:top,bottom:60},
-      styles:{font:"helvetica",fontSize:9,cellPadding:{top:4,bottom:4,left:5,right:5},textColor:[40,40,40],lineColor:[226,229,240],lineWidth:{bottom:.5}},headStyles:{fillColor:PR_NAVY,textColor:255,fontStyle:"bold",lineWidth:0},
-      columnStyles:rental?{1:{halign:"right",cellWidth:80},2:{halign:"right",cellWidth:80},3:{halign:"right",cellWidth:80}}:{1:{cellWidth:120,textColor:[110,110,110],fontSize:8},2:{halign:"right",cellWidth:95,fontStyle:"bold"}},
-      didParseCell:h=>{if(h.section==="head"&&h.column.index>0&&(rental||h.column.index===2))h.cell.styles.halign="right"},
+    const F=prFields(c);const rental=c.mode==="rental";const cmp=prHasDisc(co);const yours=ctx.name?"Your price":"Price";const std=it=>f=>prSet(it[f])?prMoney(it[f]):"—";
+    let head,body,cs,money;
+    if(rental){head=["Equipment"];F.forEach(([kk,l])=>{if(cmp)head.push(l+"\nstandard",l+"\nyour price");else head.push(l)});
+      body=items.map(it=>{const r=[it.name+(it.unit?"\n"+it.unit:"")];F.forEach(([kk])=>{const v=prEff(it,kk,co,d,c);if(cmp)r.push(std(it)(kk));r.push(v==null?"—":prMoney(v))});return r});
+      cs={};const w=cmp?58:80;for(let i=1;i<head.length;i++)cs[i]={halign:"right",cellWidth:w,fontStyle:cmp&&i%2===0?"bold":"normal",textColor:cmp&&i%2===1?[140,140,140]:[40,40,40]};}
+    else if(cmp){head=["Item","Part #","Standard price",yours];body=items.map(it=>{const v=prEff(it,"price",co,d,c);const u=it.unit?" "+it.unit:"";return [it.name,it.code||"",prSet(it.price)?prMoney(it.price)+u:"—",v==null?"—":prMoney(v)+u]});
+      cs={1:{cellWidth:100,textColor:[110,110,110],fontSize:8},2:{halign:"right",cellWidth:82,textColor:[140,140,140]},3:{halign:"right",cellWidth:82,fontStyle:"bold"}}}
+    else{head=["Item","Part #","Price"];body=items.map(it=>{const v=prEff(it,"price",co,d,c);return [it.name,it.code||"",v==null?"—":prMoney(v)+(it.unit?" "+it.unit:"")]});cs={1:{cellWidth:120,textColor:[110,110,110],fontSize:8},2:{halign:"right",cellWidth:95,fontStyle:"bold"}}}
+    const rightFrom=rental?1:2;
+    doc.autoTable({startY:yy,head:[head],body,theme:"plain",margin:{left:M,right:M,top:top,bottom:60},
+      styles:{font:"helvetica",fontSize:9,cellPadding:{top:4,bottom:4,left:5,right:5},textColor:[40,40,40],lineColor:[226,229,240],lineWidth:{bottom:.5}},headStyles:{fillColor:PR_NAVY,textColor:255,fontStyle:"bold",lineWidth:0,fontSize:cmp&&rental?8:9},
+      columnStyles:cs,
+      didParseCell:h=>{if(h.section==="head"&&h.column.index>=rightFrom)h.cell.styles.halign="right"},
       willDrawPage:h=>{if(h.pageNumber>1)prPad(doc,false,ctx.name,scope)}});
     return doc.lastAutoTable.finalY+24};
   if(nCats===1&&y<H-260){const {d,cats}=pick[0];drawCat(d,cats[0].c,cats[0].items,y+34)}
