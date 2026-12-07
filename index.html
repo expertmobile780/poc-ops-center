@@ -3943,10 +3943,11 @@ const OW_G={us:"Under us",dealer:"Under a dealer",own:"Our own account"};
 const owN=x=>String(x||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
 const owSet=()=>(settings().ownership)||{};
 const owAgents=()=>{const o=Object.assign({},OW_DEALERS_DEF,owSet().agents||{});for(const k of Object.keys(o))if(!o[k])delete o[k];return o};
-const owSelf=(name,dealer,agent)=>{const n=owN(name),d=owN(dealer),a=owN(agent);if(!n)return false;if(n===d||n===a)return true;if(n.length>=4&&(d.startsWith(n)||n.startsWith(d)||a.startsWith(n)||n.startsWith(a)))return true;return false};
+const owSelf=(name,dealer,agent)=>{const n=owN(name),d=owN(dealer),a=owN(agent);if(!n)return false;if(n===d||n===a)return true;if(n.length>=4&&(d.startsWith(n)||n.startsWith(d)||a.startsWith(n)||n.startsWith(a)))return true;if(n.length>=5&&(d.includes(n)||a.includes(n)))return true;return false};
+const owDealerName=(name,agent)=>{const A=owAgents();if(agent&&A[agent]&&owSelf(name,A[agent],agent))return A[agent];for(const [a,d] of Object.entries(A))if(owSelf(name,d,a))return d;return name};
 function owOf(x){const O=owSet().co||{};const key=x.id!=null&&x.id!==""?"c"+x.id:"k"+owN(x.name);const ov=O[key]||O["k"+owN(x.name)];
-  if(ov){if(ov==="own")return {g:"own",key,manual:true};if(ov==="dealerself")return {g:"us",isDealer:true,dealer:x.name,key,manual:true};if(String(ov).startsWith("d:"))return {g:"dealer",dealer:String(ov).slice(2),key,manual:true};return {g:"us",key,manual:true}}
-  if(x.isDealer)return {g:"us",isDealer:true,dealer:x.name,key};
+  if(ov){if(ov==="own")return {g:"own",key,manual:true};if(ov==="dealerself")return {g:"us",isDealer:true,dealer:owDealerName(x.name,x.agent),key,manual:true};if(String(ov).startsWith("d:"))return {g:"dealer",dealer:String(ov).slice(2),key,manual:true};return {g:"us",key,manual:true}}
+  if(x.isDealer)return {g:"us",isDealer:true,dealer:owDealerName(x.name,x.agent),key};
   const A=owAgents();const dn=x.agent?A[x.agent]:"";
   if(dn)return owSelf(x.name,dn,x.agent)?{g:"us",isDealer:true,dealer:dn,key}:{g:"dealer",dealer:dn,key};
   if(orIsInternal(x.name))return {g:"own",key};
