@@ -2940,12 +2940,14 @@ async function sendSignInLink(email,name,quiet){if(!isSite()||!window.firebase||
   try{await firebase.auth().sendSignInLinkToEmail(email,{url:siteUrl(),handleCodeInApp:true});if(!quiet)toast(`Sign-in link sent to ${email}. They click it in the email and they are in.`);logAct("access","Sign-in link sent to "+email)}catch(e){toast("Link not sent: "+((e&&e.message)||e))}}
 let notifOn=false;const NKEY="poc-notif-seen";const notif={items:[],start:Date.now()};
 function notifSeen(){try{return +localStorage.getItem(NKEY)||0}catch(_){return 0}}
-function bellPaint(){const b=$("#pocBell");if(!b)return;const seen=notifSeen()||notif.start-7*DAY;const n=notif.items.filter(x=>x.t>seen).length;b.querySelector(".bb").textContent=n>99?"99+":n;b.querySelector(".bb").hidden=!n}
+/* v35.2: super admins see every sign-in; other admins only see people who signed in without access (to give them access) */
+const bellItems=()=>isSuperMe()?notif.items:notif.items.filter(x=>!S.roles[x.id]);
+function bellPaint(){const b=$("#pocBell");if(!b)return;b.title=isSuperMe()?"Who signed in":"People waiting for access";const seen=notifSeen()||notif.start-7*DAY;const n=bellItems().filter(x=>x.t>seen).length;b.querySelector(".bb").textContent=n>99?"99+":n;b.querySelector(".bb").hidden=!n}
 function bellPanel(){const old=$("#pocBellP");if(old){old.remove();return}const seen=notifSeen()||notif.start-7*DAY;
-  const p=el("div",{class:"bellp",id:"pocBellP"},el("div",{class:"bellh"},el("b",{text:"Sign-ins"}),el("button",{class:"btn sm",onclick:()=>{try{localStorage.setItem(NKEY,String(Date.now()))}catch(_){}bellPaint();p.remove()}},"Mark all read"),
+  const p=el("div",{class:"bellp",id:"pocBellP"},el("div",{class:"bellh"},el("b",{text:isSuperMe()?"Sign-ins":"Access requests"}),el("button",{class:"btn sm",onclick:()=>{try{localStorage.setItem(NKEY,String(Date.now()))}catch(_){}bellPaint();p.remove()}},"Mark all read"),
       "Notification" in window&&Notification.permission!=="granted"?el("button",{class:"btn sm",onclick:()=>Notification.requestPermission().then(r=>toast(r==="granted"?"Desktop alerts on":"Desktop alerts blocked by the browser"))},"Desktop alerts"):null),
-    ...(notif.items.length?notif.items.slice(0,30).map(x=>{const r=S.roles[x.id];return el("div",{class:"belli"+(x.t>seen?" new":"")},el("img",{src:x.avatarUrl||"",alt:""}),el("div",{},el("b",{text:(r&&r.label)||x.name||x.email||"Someone"}),el("div",{class:"hint",text:`${x.email||""} · ${new Date(x.t).toLocaleString("en-CA",{dateStyle:"medium",timeStyle:"short"})}`})),
-      r?el("span",{class:"pill p-acc",text:r.role}):el("a",{class:"btn sm pri",href:"#users",onclick:()=>p.remove()},"Give access"))}):[el("p",{class:"hint",style:"padding:10px",text:"No sign-ins yet."})]));
+    ...(bellItems().length?bellItems().slice(0,30).map(x=>{const r=S.roles[x.id];return el("div",{class:"belli"+(x.t>seen?" new":"")},el("img",{src:x.avatarUrl||"",alt:""}),el("div",{},el("b",{text:(r&&r.label)||x.name||x.email||"Someone"}),el("div",{class:"hint",text:`${x.email||""} · ${new Date(x.t).toLocaleString("en-CA",{dateStyle:"medium",timeStyle:"short"})}`})),
+      r?el("span",{class:"pill p-acc",text:r.role}):el("a",{class:"btn sm pri",href:"#users",onclick:()=>p.remove()},"Give access"))}):[el("p",{class:"hint",style:"padding:10px",text:isSuperMe()?"No sign-ins yet.":"Nobody is waiting for access."})]));
   document.body.append(p);setTimeout(()=>document.addEventListener("click",function h(e){if(!p.contains(e.target)&&e.target.id!=="pocBell"&&!e.target.closest("#pocBell")){p.remove();document.removeEventListener("click",h)}}),50)}
 function notifInit(){if(notifOn||S.role!=="admin"||S.preview||!S.db)return;notifOn=true;
   const ta=document.querySelector(".tb-actions");if(ta&&!$("#pocBell")){const b=el("button",{class:"ibtn",id:"pocBell",title:"Who signed in","aria-label":"Sign-in notifications",onclick:bellPanel});b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';b.append(el("span",{class:"bb",hidden:true}));ta.prepend(b)}
@@ -2953,7 +2955,7 @@ function notifInit(){if(notifOn||S.role!=="admin"||S.preview||!S.db)return;notif
   const onDocs=(docs,src)=>{let fresh=[];for(const d of docs){const x=d.data()||{};const t=x.at?+new Date(x.at):0;if(!t||d.id===me)continue;const prev=known.get(d.id);if(prev&&prev.t>=t)continue;
       const item={id:d.id,t,name:x.name||(prev&&prev.name)||"",email:x.email||(prev&&prev.email)||"",avatarUrl:x.photo||(prev&&prev.avatarUrl)||""};known.set(d.id,item);if(t>notif.start)fresh.push(item)}
     notif.items=[...known.values()].sort((a,b)=>b.t-a.t);bellPaint();
-    for(const x of fresh){const r=S.roles[x.id];const msg=`${(r&&r.label)||x.name||x.email} signed in${r?" ("+r.role+")":" — no access yet"}`;toast("● "+msg);
+    for(const x of fresh){const r=S.roles[x.id];if(r&&!isSuperMe())continue;const msg=`${(r&&r.label)||x.name||x.email} signed in${r?" ("+r.role+")":" — no access yet"}`;toast("● "+msg);
       try{if("Notification" in window&&Notification.permission==="granted")new Notification("POC Ops Center",{body:msg})}catch(_){}}};
   try{S.db.collection(isSite()?"profiles":"presence").limit(1000).onSnapshot(s=>onDocs(s.docs),()=>{})}catch(_){}}
 function welcomeUser(){if(!S.role||S.preview||!S.me||!S.me.id)return;const k="poc-welcome-"+S.me.id+"-"+S.role;let shown=false;try{shown=!!localStorage.getItem(k)}catch(_){}
