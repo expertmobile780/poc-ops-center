@@ -5726,7 +5726,7 @@ function finCard(){const v=document.querySelector('#main .view');if(!v||v.queryS
     const add=el('button',{class:'btn sm',onclick:()=>{const e=inp.value.trim().toLowerCase();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)){toast('Type an email address');return}draft.emails[ekey(e)]={at:new Date().toISOString()};inp.value='';draw()}},'Add by email');
     const kids=[el('div',{class:'tbl-wrap'},el('table',null,el('thead',null,el('tr',null,el('th',null,'Person'),el('th',null,'Email'),el('th',null,'Role'),el('th',null,'Finance access'))),el('tbody',null,ps.map(row)))),
       el('div',{style:'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px'},inp,add)];
-    if(pend.length)kids.push(el('div',{class:'muted',style:'font-size:12.5px;margin-top:8px'},'Waiting to sign in: ',pend.map((k,i)=>[i?', ':'',k.replace(/,/g,'.'),' ',el('a',{href:'#',onclick:ev=>{ev.preventDefault();delete draft.emails[k];draw()}},'(remove)')])));
+    if(pend.length)kids.push(el('div',{class:'muted',style:'font-size:12.5px;margin-top:8px'},'Waiting to sign in: ',pend.flatMap((k,i)=>[i?', ':'',k.replace(/,/g,'.'),' ',el('a',{href:'#',onclick:ev=>{ev.preventDefault();delete draft.emails[k];draw()}},'(remove)')])));
     kids.push(el('div',{style:'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)'},saveBtn,undo,status));
     body.replaceChildren(...kids);upd()};
   draw().catch(e=>body.replaceChildren('Could not load: '+(e.message||e)))}
