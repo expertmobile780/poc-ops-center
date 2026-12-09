@@ -24,6 +24,14 @@ service cloud.firestore {
     function isSuper()   { return isOwner() || (listed() && rolesDoc().users[request.auth.uid].role == 'admin'
                           && exists(/databases/$(database)/documents/access/supers)
                           && get(/databases/$(database)/documents/access/supers).data.users.keys().hasAny([request.auth.uid])); }
+    // Finance access: the owner + people a super admin ticks in Admin → Finance access (access/finance).
+    function finDoc()    { return get(/databases/$(database)/documents/access/finance).data; }
+    function hasFin()    { return isOwner() || (hasAccess() && exists(/databases/$(database)/documents/access/finance)
+                          && (finDoc().get('uids', {}).keys().hasAny([request.auth.uid])
+                              || (request.auth.token.email_verified == true && myEmail() != ''
+                                  && finDoc().get('emails', {}).keys().hasAny([myEmail().replace('[.]', ',')])))); }
+    // inv documents that are not financial (upload slots, customer contact list, marks) — readable by managers.
+    function invOpen(id) { return id in ['uploads', 'custmeta', 'custlinks', 'licmarks', 'finance'] || id.matches('cust[0-9]+'); }
     function roleCtl()   { return ['hideNav', 'landing', 'maint', 'perms']; }
     function privateColl(c) { return c in ['inv', 'invfiles', 'invchunks', 'uplog', 'guides', 'guidechunks']; }
 
@@ -32,6 +40,8 @@ service cloud.firestore {
     match /access/roles    { allow read: if signedIn(); allow write: if isAdmin(); }
     // Only the owner names super admins.
     match /access/supers   { allow read: if signedIn(); allow write: if isOwner(); }
+    // Only super admins decide who has Finance access.
+    match /access/finance  { allow read: if signedIn(); allow write: if isSuper(); }
     // Settings: admins may change them, but Role controls (sections per role, start pages, maintenance, permissions) only super admins.
     match /settings/{id}   { allow read: if hasAccess();
                              allow write: if isSuper() || (isAdmin() && (resource == null || !request.resource.data.diff(resource.data).affectedKeys().hasAny(roleCtl()))); }
@@ -45,11 +55,12 @@ service cloud.firestore {
     match /sims/{id}       { allow write: if isManager(); }
     match /meta/sources    { allow write: if isManager(); }
     match /history/{id}    { allow write: if isManager(); }
-    // Upload footprint, Products & inventory, file library: admins and managers only.
+    // Upload footprint: admins and managers only.
     match /uplog/{id}      { allow read, write: if isManager(); }
-    match /inv/{id}        { allow read, write: if isManager(); }
-    match /invfiles/{id}   { allow read, write: if isManager(); }
-    match /invchunks/{id}  { allow read, write: if isManager(); }
+    // Point of Rental data (sales, revenue, costs): managers may upload, only people with Finance access may read.
+    match /inv/{id}        { allow read: if isManager() && (hasFin() || invOpen(id)); allow write: if isManager(); }
+    match /invfiles/{id}   { allow read: if isManager() && hasFin(); allow write: if isManager(); }
+    match /invchunks/{id}  { allow read: if isManager() && hasFin(); allow write: if isManager(); }
     // Help & guides: admins upload and release PDF guides; everyone with access reads released ones.
     match /guides/{id}      { allow read: if isAdmin() || (hasAccess() && resource.data.released == true); allow write: if isAdmin(); }
     match /guidechunks/{id} { allow read: if isAdmin() || (hasAccess() && get(/databases/$(database)/documents/guides/$(resource.data.g)).data.released == true); allow write: if isAdmin(); }
