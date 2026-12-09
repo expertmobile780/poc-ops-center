@@ -5661,8 +5661,8 @@ const isOwner=()=>{const u=user();return !!u&&(u.email||'').toLowerCase()===OWNE
 function el(t,a,...k){const e=document.createElement(t);if(a)for(const x in a){const v=a[x];if(v==null||v===false)continue;if(x==='class')e.className=v;else if(x==='style')e.style.cssText=v;else if(x.startsWith('on'))e.addEventListener(x.slice(2),v);else e.setAttribute(x,v)}for(const c of k.flat()){if(c==null||c===false)continue;e.append(c.nodeType?c:document.createTextNode(String(c)))}return e}
 function toast(t){const d=el('div',{style:'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:999;background:var(--panel2);border:1px solid var(--acc);color:var(--fg);padding:10px 16px;border-radius:10px;font-size:13px'},t);document.body.append(d);setTimeout(()=>d.remove(),3500)}
 function allowed(){const u=user();if(!u)return null;if(isOwner())return true;if(!F.loaded)return null;const d=F.doc||{};const em=(u.email||'').toLowerCase();return !!((d.uids||{})[u.uid]||(d.emails||{})[em.replace(/\./g,',')])}
-async function load(){try{const s=await db().doc('access/finance').get();F.doc=s.exists?s.data():{uids:{},emails:{}}}catch(e){F.doc={uids:{},emails:{}}}F.loaded=true;tick()}
-async function save(){F.doc.at=new Date().toISOString();F.doc.by=(user().email||'').split('@')[0];await db().doc('access/finance').set(F.doc)}
+async function load(){try{const s=await db().doc('inv/finance').get();F.doc=(s.exists&&s.data())||{uids:{},emails:{}}}catch(e){F.doc={uids:{},emails:{}}}F.loaded=true;tick()}
+async function save(){F.doc.at=new Date().toISOString();F.doc.by=(user().email||'').split('@')[0];await db().doc('inv/finance').set(F.doc)}
 
 /* hide finance for people without access */
 const css=document.createElement('style');css.id='fin-css';document.head.append(css);
