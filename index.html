@@ -5647,5 +5647,64 @@ function pick(company,done){const {pop,close}=modal();pop.append(h('h3',null,'Wh
 
 })();
 </script>
+<script>
+/* ================= v36 finance access (super admin controls) ================= */
+(function(){
+'use strict';
+const OWNER='masum@expertmobile.ca';
+const FIN_VIEWS=['profit','savings','products'];
+const MONEY=/(?:-?\$\s?\d[\d,]*(?:\.\d+)?\s?[kKmM]?|\d[\d,]*(?:\.\d+)?\s?\$)/g;
+const F={doc:null,me:null,ok:null,loaded:false};
+const db=()=>firebase.firestore();
+const user=()=>window.firebase&&firebase.auth&&firebase.auth().currentUser;
+const isOwner=()=>{const u=user();return !!u&&(u.email||'').toLowerCase()===OWNER};
+function el(t,a,...k){const e=document.createElement(t);if(a)for(const x in a){const v=a[x];if(v==null||v===false)continue;if(x==='class')e.className=v;else if(x==='style')e.style.cssText=v;else if(x.startsWith('on'))e.addEventListener(x.slice(2),v);else e.setAttribute(x,v)}for(const c of k.flat()){if(c==null||c===false)continue;e.append(c.nodeType?c:document.createTextNode(String(c)))}return e}
+function toast(t){const d=el('div',{style:'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:999;background:var(--panel2);border:1px solid var(--acc);color:var(--fg);padding:10px 16px;border-radius:10px;font-size:13px'},t);document.body.append(d);setTimeout(()=>d.remove(),3500)}
+function allowed(){const u=user();if(!u)return null;if(isOwner())return true;if(!F.loaded)return null;const d=F.doc||{};const em=(u.email||'').toLowerCase();return !!((d.uids||{})[u.uid]||(d.emails||{})[em.replace(/\./g,',')])}
+async function load(){try{const s=await db().doc('access/finance').get();F.doc=s.exists?s.data():{uids:{},emails:{}}}catch(e){F.doc={uids:{},emails:{}}}F.loaded=true;tick()}
+async function save(){F.doc.at=new Date().toISOString();F.doc.by=(user().email||'').split('@')[0];await db().doc('access/finance').set(F.doc)}
+
+/* hide finance for people without access */
+const css=document.createElement('style');css.id='fin-css';document.head.append(css);
+function lock(on){document.documentElement.classList.toggle('no-fin',on);
+  css.textContent=on?FIN_VIEWS.map(v=>'.rail a[href="#'+v+'"]').join(',')+'{display:none!important}.fin-x{filter:blur(0)}':'';}
+function maskText(root){if(!root)return;const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>{const p=n.parentElement;if(!p||p.closest('script,style,textarea,input,[data-fin-ok]'))return NodeFilter.FILTER_REJECT;MONEY.lastIndex=0;return MONEY.test(n.nodeValue)?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_SKIP}});const ns=[];while(w.nextNode())ns.push(w.currentNode);ns.forEach(n=>{n.nodeValue=n.nodeValue.replace(MONEY,'$ ••••')})}
+function maskInputs(root){root.querySelectorAll('input').forEach(i=>{if(i.dataset.finM)return;MONEY.lastIndex=0;if(MONEY.test(i.value)){i.dataset.finM='1';i.value=i.value.replace(MONEY,'$ ••••');i.readOnly=true}})}
+let busy=false;
+function tick(){if(busy)return;busy=true;try{
+  const ok=allowed();if(ok===null){busy=false;return}
+  lock(!ok);
+  const hs=(location.hash||'').replace('#','').split(/[-?]/)[0];
+  if(!ok){if(FIN_VIEWS.includes(hs)){location.hash='#overview';toast('That page has financial information. Ask Masum for Finance access.')}
+    /* the price list is controlled by Role controls, not by Finance access */
+    if(hs!=='pricing'){maskText(document.querySelector('#main'));document.querySelectorAll('.drawer,.rv-pop,.fmt-scrim,#rvDrawerHost').forEach(maskText)}
+    else document.querySelectorAll('.drawer,.rv-pop,#rvDrawerHost').forEach(maskText)}
+  if(isOwner()&&/^#users/.test(location.hash||''))finCard();
+}finally{busy=false}}
+let tm=0;const sched=()=>{if(tm)return;tm=setTimeout(()=>{tm=0;tick()},120)};
+new MutationObserver(sched).observe(document.documentElement,{childList:true,subtree:true,characterData:true});
+addEventListener('hashchange',sched);
+const wait=setInterval(()=>{if(window.firebase&&firebase.auth){clearInterval(wait);firebase.auth().onAuthStateChanged(u=>{if(u)load();})}},300);
+
+/* super admin card on the Users page */
+async function people(){const r=(await db().doc('access/roles').get()).data()||{};return Object.entries(r.users||{}).map(([uid,x])=>({uid,label:x.label||x.name||x.email||uid,email:(x.email||'').toLowerCase(),role:x.role||''})).sort((a,b)=>a.label.localeCompare(b.label))}
+function finCard(){const v=document.querySelector('#main .view');if(!v||v.querySelector('[data-fin-card]')||F.building)return;F.building=true;
+  const card=el('div',{class:'card mt','data-fin-card':'1','data-fin-ok':'1'});const body=el('div',null,'Loading…');
+  card.append(el('h3',null,'Finance access — only the super admin can change this'),el('div',{class:'muted',style:'font-size:12.5px;margin:2px 0 10px'},'People with Finance access see Profit, Savings, Products (Point of Rental revenue) and dollar amounts across the dashboard. Everyone else — whatever their role — sees those pages hidden and amounts as $ ••••. The price list is separate: turn it on or off per role in Admin → Role controls.'),body);
+  const ft=v.querySelector(':scope>footer');if(ft)ft.before(card);else v.append(card);F.building=false;
+  const draw=async()=>{const ps=await people();const d=F.doc||(F.doc={uids:{},emails:{}});d.uids=d.uids||{};d.emails=d.emails||{};
+    const row=p=>{const on=!!d.uids[p.uid]||(p.email&&!!d.emails[p.email.replace(/\./g,',')]);const sw=el('input',{type:'checkbox',style:'width:18px;height:18px;cursor:pointer'});sw.checked=on||p.email===OWNER;sw.disabled=p.email===OWNER;
+      sw.addEventListener('change',async()=>{if(sw.checked)d.uids[p.uid]={label:p.label,email:p.email,at:new Date().toISOString()};else{delete d.uids[p.uid];if(p.email)delete d.emails[p.email.replace(/\./g,',')]}try{await save();toast((sw.checked?'Finance access on for ':'Finance access off for ')+p.label)}catch(e){sw.checked=!sw.checked;toast('Could not save: '+(e.code||e.message))}});
+      return el('tr',null,el('td',null,el('label',{style:'display:flex;gap:10px;align-items:center;cursor:pointer'},sw,el('b',null,p.label))),el('td',null,p.email||'—'),el('td',null,p.role),el('td',null,p.email===OWNER?'Super admin — always':on?'Yes':'No'))};
+    const pend=Object.entries(d.emails).filter(([k])=>!ps.some(p=>p.email===k.replace(/,/g,'.')));
+    const inp=el('input',{class:'inp',type:'email',placeholder:'name@expertmobile.ca — for someone who has not signed in yet',style:'flex:1;min-width:240px'});
+    const add=el('button',{class:'btn sm pri',onclick:async()=>{const e=inp.value.trim().toLowerCase();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)){toast('Type an email address');return}d.emails[e.replace(/\./g,',')]={at:new Date().toISOString()};try{await save();inp.value='';toast('Finance access added for '+e);draw()}catch(er){toast('Could not save: '+(er.code||er.message))}}},'Add by email');
+    body.replaceChildren(el('div',{class:'tbl-wrap'},el('table',null,el('thead',null,el('tr',null,el('th',null,'Person'),el('th',null,'Email'),el('th',null,'Role'),el('th',null,'Finance access'))),el('tbody',null,ps.map(row)))),
+      el('div',{style:'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px'},inp,add),
+      pend.length?el('div',{class:'muted',style:'font-size:12.5px;margin-top:8px'},'Waiting to sign in: ',pend.map(([k],i)=>[i?', ':'',k.replace(/,/g,'.'),' ',el('a',{href:'#',onclick:async ev=>{ev.preventDefault();delete d.emails[k];await save();draw()}},'(remove)')])):null)};
+  draw().catch(e=>body.replaceChildren('Could not load: '+(e.message||e)))}
+window.finAllowed=()=>allowed()===true;
+})();
+</script>
 </body>
 </html>
