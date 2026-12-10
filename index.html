@@ -4616,7 +4616,7 @@ const PR={min:(()=>{try{return JSON.parse(localStorage.getItem("poc-pr-min")||"{
 const prClone=x=>JSON.parse(JSON.stringify(x));
 const prMinSave=()=>{try{localStorage.setItem("poc-pr-min",JSON.stringify(PR.min))}catch(e){}};
 const prMinBtn=(k,rerender)=>el("button",{class:"btn sm",title:PR.min[k]?"Expand":"Minimize","aria-label":PR.min[k]?"Expand":"Minimize","aria-expanded":PR.min[k]?"false":"true",onclick:e=>{e.stopPropagation();if(PR.min[k])delete PR.min[k];else PR.min[k]=1;prMinSave();rerender()}},PR.min[k]?"▼":"▲");
-const prAdmin=()=>S.role==="admin";
+const prAdmin=()=>S.role==="admin"||S.role==="manager";
 const prCoKey=n=>"k_"+orKey(n).replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"");
 const prMoney=v=>v==null||v===""||isNaN(+v)?"":"$"+(+v).toLocaleString("en-CA",{minimumFractionDigits:2,maximumFractionDigits:2});
 const prNum=v=>{if(v==null)return null;const s=String(v).replace(/[$,\s%]/g,"");if(s==="")return null;const n=+s;return isNaN(n)?null:Math.round(n*100)/100};
@@ -4646,7 +4646,8 @@ function prPick(co,cats,q){const L=prList();q=(q||"").trim().toLowerCase();const
       if(items.length||(PR.edit&&!q))cs.push({c,items})}
     if(cs.length||(PR.edit&&!q&&!cats))out.push({d,cats:cs})}
   return out}
-function prCompanies(){let list=[];try{list=orBuild().filter(r=>!r.internal)}catch(e){list=[]}if(S.role==="agent"&&S.agent)list=list.filter(r=>r.agent===S.agent);
+function prOrLoad(){if(PR.orTried||!S.db)return;PR.orTried=true;const re=()=>{if(S.view==="pricing"&&PR.tab==="companies"&&!PR.edit&&!$("#drawerHost .drawer"))render(true)};try{orCust().then(re).catch(()=>{})}catch(e){}try{orPor().then(()=>{OR._bill=null;re()}).catch(()=>{PR.noPor=true;re()})}catch(e){}}
+function prCompanies(){prOrLoad();let list=[];try{list=orBuild({all:true}).filter(r=>!r.internal)}catch(e){list=[]}if(S.role==="agent"&&S.agent)list=list.filter(r=>r.agent===S.agent);
   const seen=new Set(list.map(r=>prCoKey(r.name)));if(S.role!=="agent")for(const [k,v] of Object.entries(PR.cos))if(!seen.has(k)&&v&&v.name)list.push({name:v.name,key:orKey(v.name),extra:true,devices:[],sims:[],contacts:[]});
   return list.sort((a,b)=>a.name.localeCompare(b.name))}
 function prRec(key){if(!key)return null;try{return orBuild().find(r=>prCoKey(r.name)===key)||null}catch(e){return null}}
@@ -4796,7 +4797,11 @@ function prCatCard(d,c,items,co,rerender){const E=PR.edit,adm=prAdmin(),F=prFiel
 
 /* ---------- Companies tab: its own search, filters, and downloads per company ---------- */
 function prCompaniesTab(v,rerender){const all=prCompanies();const adm=prAdmin();
-  const rows=all.map(r=>{const key=prCoKey(r.name);const co=PR.cos[key];return {r,key,co,email:prEmail(r),dev:(r.devices||[]).length,sims:(r.sims||[]).length,special:prCoActive(co)}});
+  const rows0=all.map(r=>{const key=prCoKey(r.name);const co=PR.cos[key];return {r,key,co,email:prEmail(r),dev:(r.devices||[]).length,sims:(r.sims||[]).length,rent:r.rentAll?r.rentAll.n:0,special:prCoActive(co)}});
+  const G={all:["All companies","Every company we have: PoC, Point of Rental and rental customers",()=>true],poc:["POC","Companies using our PoC service (Inrico devices or SIMs)",x=>x.dev||x.sims],por:["POR","Customers in Point of Rental (have a POR customer #)",x=>!!x.r.porNum],rental:["Rental","Customers with equipment out on rent now (open POR rental contracts)",x=>x.rent>0]};
+  if(!G[PR.cg||"all"])PR.cg="all";const rows=rows0.filter(G[PR.cg||"all"][2]);
+  v.append(el("div",{class:"card",style:"display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"},el("b",{text:"Show:",style:"margin-right:4px"}),Object.entries(G).map(([k,[l,t,f]])=>el("button",{class:"btn"+((PR.cg||"all")===k?" pri":""),title:t,onclick:()=>{PR.cg=k;PR.cf="all";rerender()}},l+" ",el("b",{class:"mono",text:fmt(rows0.filter(f).length)}))),
+    el("span",{class:"hint",style:"flex-basis:100%",text:G[PR.cg||"all"][1]+"."+(PR.cg==="rental"&&PR.noPor?" Rental contracts could not be loaded for your account.":"")+(PR.cg==="por"&&!(OR.cust&&OR.cust.list.length)?" The Point of Rental customer list is not loaded for your account.":"")})));
   const q=PR.cq.trim().toLowerCase();
   const F={all:["All companies",()=>true],special:["With special pricing",x=>x.special],standard:["Standard prices",x=>!x.special],devices:["Using our PoC service",x=>x.dev||x.sims],dealer:["Dealers",x=>x.r.kind==="dealer"],underdealer:["Dealers' customers",x=>x.r.owner==="dealer"],expired:["Pricing expired",x=>prExpired(x.co)]};
   const shown=rows.filter(F[PR.cf][1]).filter(x=>!q||[x.r.name,(x.r.aka||[]).join(" "),x.r.porNum,x.email,(x.r.contacts||[]).map(c=>(c.name||"")+" "+(c.email||"")+" "+(c.phone||"")).join(" "),x.r.agent].join(" ").toLowerCase().includes(q));
@@ -4813,7 +4818,7 @@ function prCompaniesTab(v,rerender){const all=prCompanies();const adm=prAdmin();
     adm?el("button",{class:"btn sm",title:"Discounts & settings",onclick:e=>{e.stopPropagation();prPickCo(x.r.name);prCoDrawer(x.key,x.r.name)}},icon("edit")):null);
   v.append(el("div",{class:"hint",style:"margin:6px 0",text:fmt(shown.length)+" of "+fmt(rows.length)+" companies · click a row to open its prices"+(shown.length===1?" (or press Enter)":"")}));
   v.append(table([{l:"Company",v:x=>x.r.name,f:x=>el("span",{},el("b",{text:x.r.name}),owPill(x.r),PR.coKey===x.key?el("span",{class:"prdisc",style:"margin-left:6px",text:"selected"}):null)},
-    {l:"POR #",v:x=>x.r.porNum||""},{l:"Email",v:x=>x.email},{l:"Devices",v:x=>x.dev,num:true},{l:"SIMs",v:x=>x.sims,num:true},
+    {l:"POR #",v:x=>x.r.porNum||""},{l:"Email",v:x=>x.email},{l:"Devices",v:x=>x.dev,num:true},{l:"SIMs",v:x=>x.sims,num:true},{l:"On rent",v:x=>x.rent,num:true},
     {l:"Pricing",v:x=>x.special?1:0,f:x=>x.special?el("span",{style:prExpired(x.co)?"color:var(--bad);font-weight:700":"color:var(--ok);font-weight:600",text:prCoSummary(x.co)}):el("span",{class:"muted",text:"Standard"})},
     {l:"",v:x=>x.r.name,f:act}],shown,{sort:0,dir:1,limit:200,onRow:x=>{prPickCo(x.r.name);PR.tab="list";rerender()}}))}
 
