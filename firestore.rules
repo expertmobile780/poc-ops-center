@@ -43,8 +43,9 @@ service cloud.firestore {
     // Only super admins decide who has Finance access.
     match /access/finance  { allow read: if signedIn(); allow write: if isSuper(); }
     // Settings: admins may change them, but Role controls (sections per role, start pages, maintenance, permissions) only super admins.
+    // Price list docs (price list, company prices, history, dealer prices): managers may edit too.
     match /settings/{id}   { allow read: if hasAccess();
-                             allow write: if isSuper() || (isAdmin() && (resource == null || !request.resource.data.diff(resource.data).affectedKeys().hasAny(roleCtl()))); }
+                             allow write: if isSuper() || (isManager() && id in ['pricing', 'pricingCo', 'pricingHist', 'pricingDealer']) || (isAdmin() && (resource == null || !request.resource.data.diff(resource.data).affectedKeys().hasAny(roleCtl()))); }
     match /presence/{uid}  { allow read: if hasAccess(); allow write: if signedIn() && request.auth.uid == uid; }
     match /assets/{id}     { allow read: if signedIn(); allow write: if isAdmin(); }
     // Managers (and admins) can record actions and edit fleet maps.
