@@ -4685,9 +4685,10 @@ VIEWS.pricing=v=>{prSub();if(typeof orEnsure==="function")orEnsure("pricing",()=
   v.append(secH("Price list"+(L.title?" — "+L.title.replace(/^Customer Price List\s*/,""):""),"Prices by category. Choose a company in the Companies tab to see its own prices, then download Excel or PDF on the Expert Mobile pad — for one category, a few, or everything."+(PR.at?" Last changed "+new Date(PR.at).toLocaleDateString("en-CA",{year:"numeric",month:"short",day:"numeric"})+(PR.by?" by "+PR.by:"")+".":""),
     ));
   v.append(prCoBar(rerender));
-  const tabs=[["list","Price list"],["companies","Companies"]].concat(adm?[["history","Changes & history"]]:[]);
+  const tabs=[["list","Price list"],["dealer","Dealer prices"],["companies","Companies"]].concat(adm?[["history","Changes & history"]]:[]);
   v.append(el("div",{class:"seg invtabs",style:"margin:14px 0"},tabs.map(([k,l])=>el("button",{class:PR.tab===k?"on":"",onclick:()=>{PR.tab=k;rerender()}},l))));
   if(PR.tab==="companies")return prCompaniesTab(v,rerender);
+  if(PR.tab==="dealer")return prDealerTab(v,rerender);
   if(PR.tab==="history"&&adm)return prHistoryTab(v,rerender);
   if(adm)v.append(prAdminBar(rerender));
   const co=PR.edit?null:prCo();
@@ -4816,6 +4817,38 @@ function prCompaniesTab(v,rerender){const all=prCompanies();const adm=prAdmin();
     {l:"Pricing",v:x=>x.special?1:0,f:x=>x.special?el("span",{style:prExpired(x.co)?"color:var(--bad);font-weight:700":"color:var(--ok);font-weight:600",text:prCoSummary(x.co)}):el("span",{class:"muted",text:"Standard"})},
     {l:"",v:x=>x.r.name,f:act}],shown,{sort:0,dir:1,limit:200,onRow:x=>{prPickCo(x.r.name);PR.tab="list";rerender()}}))}
 
+/* ---------- Dealer prices (separate from customer prices) ---------- */
+const DL_SEED={title:"Dealer Price List",effective:"",source:"",sections:[]};
+const DL={data:null,over:{},loaded:false,q:"",min:{}};
+const dlKey=r=>(r.k||r.n).toUpperCase();
+function dlLoad(re){if(DL.loaded)return;DL.loaded=true;S.db.doc("settings/pricingDealer").onSnapshot(s=>{const d=s.exists?s.data():{};if(d.sections){DL_SEED.sections=d.sections;DL_SEED.title=d.title||DL_SEED.title;DL_SEED.effective=d.effective||"";DL_SEED.source=d.source||""}DL.over=d.over||{};DL.at=d.at||null;DL.by=d.by||"";re()},()=>{})}
+function dlRows(){return DL_SEED.sections.map(sec=>({sec,rows:sec.rows.map(r=>{const o=DL.over[dlKey(r)]||{};return {key:r.k||"",name:r.n,dealer:o.dealer!=null?o.dealer:r.d,msrp:o.msrp!=null?o.msrp:r.m,changed:o.dealer!=null||o.msrp!=null}})}))}
+function dlCustomer(key){if(!key)return null;const L=prList();for(const d of L.depts)for(const c of d.cats)for(const it of c.items)if((it.code||"").toUpperCase()===key.toUpperCase())return it.price!=null?it.price:it.m;return null}
+async function dlSave(k,patch){const over=Object.assign({},DL.over);over[k]=Object.assign({},over[k]||{},patch);if(patch.reset)delete over[k];
+  await S.db.doc("settings/pricingDealer").update({over,at:new Date().toISOString(),by:(S.me&&S.me.name)||""});if(typeof logAct==="function")logAct("pricing","Dealer price "+k+(patch.reset?" reset":" → "+JSON.stringify(patch)))}
+async function dlExcel(secs){let XJ;try{XJ=await prLoadExcelJS()}catch(e){toast(e.message);return}toast("Preparing Excel…");
+  const wb=new XJ.Workbook();wb.creator="Expert Mobile Communications Ltd.";const ws=wb.addWorksheet("Dealer prices");const NAVY="FF2E3192",MON='"$"#,##0.00';
+  ws.columns=[{width:18},{width:62},{width:15},{width:17}];ws.views=[{state:"frozen",ySplit:4,showGridLines:false}];
+  ws.mergeCells(1,1,1,4);ws.getCell(1,1).value=DL_SEED.title+" — Effective "+DL_SEED.effective;ws.getCell(1,1).font={name:"Arial",size:14,bold:true,color:{argb:NAVY}};
+  ws.mergeCells(2,1,2,4);ws.getCell(2,1).value="Expert Mobile Communications Ltd. · Prices in CAD, before taxes. For authorized dealers only.";ws.getCell(2,1).font={name:"Arial",size:9,color:{argb:"FF555555"}};
+  let r=4;["Item key","Item","Dealer price","Min. retail (MSRP)"].forEach((v,i)=>{const c=ws.getCell(r,i+1);c.value=v;c.font={name:"Arial",size:10,bold:true,color:{argb:"FFFFFFFF"}};c.fill={type:"pattern",pattern:"solid",fgColor:{argb:NAVY}};c.alignment={horizontal:i>=2?"right":"left"}});
+  for(const {sec,rows} of secs){r+=2;ws.mergeCells(r,1,r,4);const h=ws.getCell(r,1);h.value=sec.name;h.font={name:"Arial",size:12,bold:true,color:{argb:NAVY}};
+    for(const x of rows){r++;const row=[x.key||"",x.name,x.dealer,x.msrp];row.forEach((v,i)=>{const c=ws.getCell(r,i+1);c.value=v;c.font={name:"Arial",size:10,bold:i===2};if(i>=2){c.numFmt=MON;c.alignment={horizontal:"right"}}})}}
+  const buf=await wb.xlsx.writeBuffer();await saveFile("Expert Mobile - Dealer Price List 2026.xlsx",new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));if(typeof logAct==="function")logAct("pricing","Excel dealer price list")}
+function prDealerTab(v,rerender){dlLoad(rerender);const adm=prAdmin();const all=dlRows();
+  const q=el("input",{class:"inp",type:"search",placeholder:"Search item or key…",value:DL.q,style:"flex:1;min-width:220px"});
+  const tot=all.reduce((n,x)=>n+x.rows.length,0);if(!tot){v.append(el("div",{class:"card"},el("h3",{text:"Dealer prices"}),el("p",{class:"hint",text:DL.loaded?"Loading the dealer price list…":""})));return}
+  v.append(el("div",{class:"card"},el("h3",{text:DL_SEED.title+" — separate from customer prices"}),
+    el("p",{class:"hint",text:"Prices for authorized dealers (they buy at the Dealer price). Min. retail (MSRP) is the lowest price we sell to an end customer. "+tot+" lines · effective "+DL_SEED.effective+" · from "+DL_SEED.source+"."+(DL.at?" Last changed "+new Date(DL.at).toLocaleDateString("en-CA")+(DL.by?" by "+DL.by:"")+".":"")+(adm?" Admins: click a dealer price or MSRP to change it.":"")}),
+    el("div",{class:"filters",style:"margin-top:10px"},q,el("button",{class:"btn sm pri",onclick:()=>{const s=DL.q.toLowerCase();dlExcel(all.map(x=>({sec:x.sec,rows:x.rows.filter(r=>!s||(r.key+" "+r.name).toLowerCase().includes(s))})).filter(x=>x.rows.length))}},icon("dl"),"Download Excel"))));
+  const box=el("div");v.append(box);
+  const draw=()=>{const s=DL.q.toLowerCase();box.replaceChildren(...all.map(({sec,rows})=>{const rs=rows.filter(r=>!s||(r.key+" "+r.name).toLowerCase().includes(s));if(!rs.length)return null;
+    const edit=(r,f)=>adm?el("button",{class:"btn sm",style:"padding:2px 8px",title:"Change",onclick:async()=>{const nv=prompt(f==="dealer"?"Dealer price for "+r.name:"Min. retail (MSRP) for "+r.name,r[f]);if(nv==null)return;const n=prNum(nv);if(n==null||isNaN(n)){toast("Type a number");return}try{await dlSave((r.key||r.name).toUpperCase(),{[f]:n});toast("Saved")}catch(e){toast("Could not save: "+(e.code||e.message))}}},prMoney(r[f])):el("span",{text:prMoney(r[f])});
+    const open=!DL.min[sec.id]||!!s;
+    return el("div",{class:"card mt"},el("div",{style:"display:flex;align-items:center;gap:8px"},el("h3",{text:sec.name+" · "+rs.length,style:"margin:0;flex:1"}),el("button",{class:"btn sm",onclick:()=>{DL.min[sec.id]=!DL.min[sec.id];draw()}},open?"▲":"▼")),
+      open?el("div",{class:"tbl-wrap",style:"margin-top:8px"},el("table",{},el("thead",{},el("tr",{},el("th",{text:"Item key"}),el("th",{text:"Item"}),el("th",{text:"Dealer price",style:"text-align:right"}),el("th",{text:"Min. retail (MSRP)",style:"text-align:right"}),el("th",{text:"Our customer price",style:"text-align:right"}))),
+        el("tbody",{},rs.map(r=>{const cp=dlCustomer(r.key);return el("tr",{},el("td",{class:"mono",text:r.key||"—"}),el("td",{},r.name,r.changed?el("span",{class:"pill p-warn",style:"margin-left:6px",text:"changed"}):null,r.changed&&adm?el("button",{class:"btn sm",style:"margin-left:6px;padding:1px 6px",title:"Back to the handbook price",onclick:async()=>{try{await dlSave((r.key||r.name).toUpperCase(),{reset:true});toast("Back to the handbook price")}catch(e){toast("Could not save")}}},"reset"):null),el("td",{style:"text-align:right;font-weight:700"},edit(r,"dealer")),el("td",{style:"text-align:right"},edit(r,"msrp")),el("td",{style:"text-align:right",class:"hint",text:cp!=null?prMoney(cp):"—"}))})))):null)}).filter(Boolean))};
+  q.addEventListener("input",()=>{DL.q=q.value;draw()});draw()}
 /* ---------- Changes & history (admin) ---------- */
 function prDiff(a,b){const m=L=>{const o=new Map();for(const {d,c} of prAllCats(L))for(const i of c.items)o.set(i.id,{i,c,d});return o};const A=m(a),B=m(b);let add=0,del=0,price=0,other=0;const lines=[];
   for(const [id,x] of B){const y=A.get(id);if(!y){add++;lines.push(["Added",x.c.name,x.i.name,"",""]);continue}
