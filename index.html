@@ -4108,22 +4108,23 @@ function orCard(r){const host=$("#drawerHost");host.textContent="";document.body
 
 
 /* ---------- v41 customer notes: our team note, POR customer comments + notes, contract notes (company card, outreach, email gate) ---------- */
-const orCustNC=()=>{const u=OR.cust&&OR.cust.meta&&OR.cust.meta.used;return {c:!!(u&&u.comments),n:!!(u&&u.notes)}};
+const orCustNC=()=>{const u=OR.cust&&OR.cust.meta&&OR.cust.meta.used;return {has:!!(u&&(u.notes||u.comments)),seen:!!(u&&u.headers)}};
 function orNotes(r){const N={team:[],comments:"",notes:"",con:[],n:0};if(!r)return N;const fm=r.master||((S.fleet||{})[r.fmKey])||{};
   if(fm.cmNote)N.team.push({t:fm.cmNote,by:"Contacts"+(fm.cmBy?" · "+fm.cmBy:"")+(fm.cmAt?" · "+String(fm.cmAt).slice(0,10):"")});
   if(r.manual&&r.manual.notes&&!N.team.some(x=>x.t===r.manual.notes))N.team.push({t:r.manual.notes,by:"Companies page"});
   for(const c of (r.contacts||[]))if(c.notes&&!N.team.some(x=>x.t===c.notes))N.team.push({t:c.notes,by:c.from||"Contact list"});
-  const cu=r.cust||{};N.comments=String(cu.comments||"").trim();N.notes=String(cu.notes||"").trim();
-  if(OR.por&&r.porNum){const seen=new Map();for(const c of orInvoicesFor(r)){if((c.st||"")[0]==="C"||c.close)continue;for(const [k,l] of [["notes","Contract notes"],["dnotes","Delivery notes"],["pnotes","Pickup notes"]]){const t=String(c[k]||"").trim();if(!t)continue;const key=l+"|"+t;if(seen.has(key))seen.get(key).ids.push(c.id);else{const x={l,t,ids:[c.id]};seen.set(key,x);N.con.push(x)}}}}
-  N.n=N.team.length+(N.comments?1:0)+(N.notes?1:0)+N.con.length;return N}
+  const cu=r.cust||{};N.notes=[...new Set([cu.notes,cu.comments].map(x=>String(x||"").trim()).filter(Boolean))].join("\n\n");
+  if(OR.por&&r.porNum){const seen=new Map();for(const c of orInvoicesFor(r)){for(const [k,l] of [["notes","Contract comment"],["dnotes","Delivery note"],["pnotes","Pickup note"]]){const t=String(c[k]||"").trim();if(!t)continue;const key=l+"|"+t.replace(/\s+/g," ");if(seen.has(key))seen.get(key).cs.push(c);else{const x={l,t,cs:[c]};seen.set(key,x);N.con.push(x)}}}}
+  N.n=N.team.length+(N.notes?1:0)+N.con.length;return N}
 function orNotesBody(r,N){N=N||orNotes(r);const nc=orCustNC();
   const txt=(t,sub)=>el("div",{class:"or-note"},el("div",{class:"or-note-t",text:t}),sub?el("div",{class:"hint",text:sub}):null);
   const sec=(t,body)=>el("div",{class:"or-note-sec"},el("h4",{text:t}),body);const none=t=>el("p",{class:"hint",text:t});
-  const porMissing=k=>!r.porNum?"Not linked to a Point of Rental customer.":(k==="c"?nc.c:nc.n)?"None in Point of Rental.":"Not in the uploaded POR 9 Customer list yet — upload it with the "+(k==="c"?"Comments":"Notes")+" column.";
+  const open=c=>orInvoiceDetail(c,r,()=>orInvoices(r));const isOpen=c=>(c.st||"")[0]!=="C"&&!c.close;
+  const conNote=x=>el("div",{class:"or-note or-note-click",title:"Open contract "+x.cs[0].id,onclick:()=>open(x.cs[0])},el("div",{class:"or-note-t",text:x.t}),
+    el("div",{class:"or-note-cs",onclick:e=>e.stopPropagation()},el("span",{class:"hint",text:x.l+" · "}),...x.cs.slice(0,8).map(c=>el("button",{class:"btn sm or-cbtn"+(isOpen(c)?" on":""),title:(isOpen(c)?"Open":"Closed")+" contract · "+(c.open||""),onclick:()=>open(c)},c.id)),x.cs.length>8?el("button",{class:"btn sm or-cbtn",onclick:()=>orInvoices(r)},"+"+(x.cs.length-8)+" more"):null));
   return [sec("Our team note",N.team.length?el("div",{},...N.team.map(x=>txt(x.t,x.by))):none("No team note yet.")),
-    sec("POR customer comments",N.comments?txt(N.comments):none(porMissing("c"))),
-    sec("POR customer notes",N.notes?txt(N.notes):none(porMissing("n"))),
-    sec("Contract notes (open contracts)",!OR.por?none(OR.porErr||"Point of Rental contracts not loaded for your account."):N.con.length?el("div",{},...N.con.map(x=>txt(x.t,x.l+" · "+x.ids.join(", ")))):none(r.porNum?"No notes on open contracts.":"Not linked to a Point of Rental customer."))]}
+    sec("Customer note (POR customer record)",N.notes?txt(N.notes):none(!r.porNum?"Not linked to a Point of Rental customer.":nc.has?"No note on this customer in Point of Rental.":nc.seen?"The uploaded POR 9 Customer list has no Notes column.":"Shows after the next POR 9 Customer list upload.")),
+    sec("Contract comments (POR · click to open the contract)",!OR.por?none(OR.porErr||"Point of Rental contracts not loaded for your account."):N.con.length?el("div",{},...N.con.map(conNote)):none(r.porNum?"No comments on this customer's contracts.":"Not linked to a Point of Rental customer."))]}
 function orNotesCard(r,rerender){const N=orNotes(r);
   return el("div",{class:"card or-notes"},el("h3",{text:"4 · Notes"}),el("div",{style:"margin-bottom:6px"},el("span",{class:"pill "+(N.n?"p-acc":"p-idle"),text:N.n?fmt(N.n)+" note"+(N.n===1?"":"s"):"no notes"})),...orNotesBody(r,N),
     orCanEdit()?el("button",{class:"btn sm pri mt",onclick:()=>orEditContacts(r,rerender||(()=>rebuild()))},N.team.length?"Edit team note":"Add team note"):null)}
@@ -4132,7 +4133,7 @@ function orNotesPop(r){const N=orNotes(r);const host=$("#drawerHost");host.textC
     el("div",{class:"dr-body"},el("div",{class:"card or-notes"},...orNotesBody(r,N))));panel._back=()=>orCard(r);
   host.append(el("div",{class:"scrim",onclick:closeDrawer}),panel)}
 function orNotePill(r){if(!r||!r.fmKey)return null;let N;try{N=orNotes(r)}catch(e){return null}if(!N.n)return null;
-  const tip=[...N.team.map(x=>"Team: "+x.t),N.comments?"POR comments: "+N.comments:"",N.notes?"POR notes: "+N.notes:"",...N.con.map(x=>x.l+": "+x.t)].filter(Boolean).join("\n").slice(0,900);
+  const tip=[...N.team.map(x=>"Team: "+x.t),N.notes?"Customer note: "+N.notes:"",...N.con.map(x=>x.l+": "+x.t)].filter(Boolean).join("\n").slice(0,900);
   return el("span",{class:"pill or-npill",style:"margin-left:6px;cursor:pointer",title:tip,text:"notes "+N.n,onclick:e=>{e.stopPropagation();e.preventDefault();orNotesPop(r)}})}
 /* before emailing a customer: show every note and ask to confirm */
 const OR_NOK=new Map();
@@ -4145,7 +4146,7 @@ const orNeedGate=r=>{const t=OR_NOK.get(r.fmKey);return !(t&&Date.now()-t<10*600
 /* Backspace = back (contract → all contracts → company card) */
 document.addEventListener("keydown",e=>{if(e.key!=="Backspace"||e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey)return;const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;
   const d=$("#drawerHost .drawer");if(!d||typeof d._back!=="function")return;e.preventDefault();d._back()});
-document.head.append(el("style",{text:".or-note-sec{margin:10px 0 4px}.or-note-sec h4{margin:0 0 4px}.or-note{border-left:3px solid var(--acc);background:var(--acc-soft);border-radius:6px;padding:7px 10px;margin:6px 0}.or-note-t{white-space:pre-wrap;word-break:break-word;font-weight:600}.or-npill{background:var(--acc-soft);color:var(--acc);border:1px solid var(--acc)}.or-gate .or-note{font-size:15px}"}));
+document.head.append(el("style",{text:".or-note-sec{margin:10px 0 4px}.or-note-sec h4{margin:0 0 4px}.or-note{border-left:3px solid var(--acc);background:var(--acc-soft);border-radius:6px;padding:7px 10px;margin:6px 0}.or-note-t{white-space:pre-wrap;word-break:break-word;font-weight:600}.or-npill{background:var(--acc-soft);color:var(--acc);border:1px solid var(--acc)}.or-gate .or-note{font-size:15px}.or-note-click{cursor:pointer}.or-note-click:hover{filter:brightness(1.15)}.or-note-cs{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:6px}.or-cbtn{padding:1px 8px;font-family:var(--f-mono,monospace)}.or-cbtn.on{border-color:var(--acc);color:var(--acc)}"}));
 
 /* drawer listing companies (used by every company-count KPI) */
 function orCoList(title,rows,sub){const host=$("#drawerHost");host.textContent="";document.body.style.overflow="hidden";
@@ -4640,7 +4641,7 @@ function orInvoiceDetail(c,r,back){const host=$("#drawerHost");host.textContent=
     el("div",{class:"dr-body"},stat,el("div",{class:"or-3"},el("div",{class:"card"},el("h3",{text:"Contract"}),kv("Date out",c.openT||c.open),kv((c.st||"")[0]==="C"?"Closed":"Next bill",(c.st||"")[0]==="C"?(c.closeT||c.close):(c.lines.find(l=>l.due)||{}).due),kv("Status",orStat(c)),kv("Customer #",c.cus),kv("Job",c.job),kv("PO",c.po),kv("Parent contract",c.parent)),
       el("div",{class:"card"},el("h3",{text:"Customer"}),kv("Name",cu.name||r.name),kv("Address",cu.addr),kv("Phone",[cu.phone,cu.phone2].filter(Boolean).join(" / ")),kv("Email",cu.email)),
       el("div",{class:"card"},el("h3",{text:"Totals"}),kv("Rental",orM(c.rent)),kv("Sales",orM(c.sale)),c.dmg?kv("Damage waiver",orM(c.dmg)):null,kv("Tax",orM(c.tax)),kv("Total",orM(c.tot)),kv("Paid",orM(c.paid)),kv("Balance",orM(c.tot-c.paid)))),
-      el("div",{class:"card mt or-notes"},el("h3",{text:"Notes"}),el("div",{class:"or-3"},...[["Contract notes",c.notes],["Delivery notes",c.dnotes],["Pickup notes",c.pnotes],["POR customer comments",cu.comments],["POR customer notes",cu.notes],["Our team note",(()=>{const N=orNotes(r);return N.team.map(x=>x.t).join("\n\n")})()]].map(([l,t])=>el("div",{class:"or-note-sec"},el("h4",{text:l}),t?el("div",{class:"or-note"},el("div",{class:"or-note-t",text:t})):el("p",{class:"hint",text:"—"}))))),
+      el("div",{class:"card mt or-notes"},el("h3",{text:"Notes"}),el("div",{class:"or-3"},...[["Contract comments",c.notes],["Delivery notes",c.dnotes],["Pickup notes",c.pnotes],["Customer note (POR customer record)",[...new Set([cu.notes,cu.comments].filter(Boolean))].join("\n\n")],["Our team note",(()=>{const N=orNotes(r);return N.team.map(x=>x.t).join("\n\n")})()]].map(([l,t])=>el("div",{class:"or-note-sec"},el("h4",{text:l}),t?el("div",{class:"or-note"},el("div",{class:"or-note-t",text:t})):el("p",{class:"hint",text:"—"}))))),
       el("div",{class:"card mt"},table([{l:"#",num:true,v:l=>l.no},{l:"Qty",num:true,v:l=>l.q},{l:"Item",v:l=>l.it.key||l.it.num},{l:"Description",v:l=>l.desc||l.it.name},{l:"Type",v:l=>l.t},{l:"Amount",num:true,v:l=>l.p,f:l=>orM(l.p)}],c.lines,{sort:0,dir:1,limit:500}))));
   panel._back=back;host.append(el("div",{class:"scrim",onclick:closeDrawer}),panel)}
 
@@ -5529,7 +5530,7 @@ function parseCustomers(rows){
     const person=[g(r,c.first),g(r,c.lastn)].filter(Boolean).join(' ');const contact=g(r,c.contact)||g(r,c.bill)||(person&&normName(person)!==normName(name)&&!name.includes(g(r,c.lastn)||'~')?person:'');const lastA=day(g(r,c.last))||g(r,c.last).slice(0,10);
     const addr=[g(r,c.addr),g(r,c.addr2)].filter(Boolean).join(', ');const city=[g(r,c.city),g(r,c.prov),g(r,c.zip)].filter(Boolean).join(' ');
     out.push({n,name,contact,phone:ph[0]||'',phone2:ph[1]||'',email:g(r,c.email).split(/[;,\s]+/).filter(Boolean).join(', '),addr:[addr,city].filter(Boolean).join(', '),rep:g(r,c.rep),last:lastA,comments:g(r,c.comments),notes:g(r,c.notes)})}
-  const used={number:hd[c.n],name:hd[c.name],contact:hd[c.contact],email:hd[c.email],phones:c.phones.map(i=>hd[i]).join(' + '),address:hd[c.addr],city:hd[c.city],postal:hd[c.zip],comments:c.comments>=0?hd[c.comments]:'',notes:c.notes>=0?hd[c.notes]:''};
+  const used={number:hd[c.n],name:hd[c.name],contact:hd[c.contact],email:hd[c.email],phones:c.phones.map(i=>hd[i]).join(' + '),address:hd[c.addr],city:hd[c.city],postal:hd[c.zip],comments:c.comments>=0?hd[c.comments]:'',notes:c.notes>=0?hd[c.notes]:'',headers:hd.map(x=>String(x||'')).join(' | ').slice(0,3000)};
   return {rows:out,used}}
 function loadSheetJS(){if(window.XLSX)return Promise.resolve(window.XLSX);return new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=()=>ok(window.XLSX);s.onerror=()=>no(new Error('Could not load the Excel reader. Save the file as CSV and upload that instead.'));document.head.append(s)})}
 async function uploadCustomers(file,status){
