@@ -637,8 +637,8 @@ table.ptab input:focus{border-color:var(--acc);outline:none}
 <div class="toast" id="toast" hidden></div>
 <div id="drawerHost"></div>
 <script>
-/* v41: every date and time on the site is shown in Mountain Standard Time (UTC-7, no daylight saving) */
-(function(){const TZ="America/Phoenix";const P=Date.prototype;[["toLocaleString",{}],["toLocaleDateString",{}],["toLocaleTimeString",{}]].forEach(([k])=>{const o=P[k];P[k]=function(loc,opt){opt=opt?Object.assign({},opt):{};if(!opt.timeZone)opt.timeZone=TZ;return o.call(this,loc,opt)}})})();
+/* v44: every date and time on the site is shown in Alberta time, UTC-6 all year (no daylight-saving change) */
+(function(){const TZ="America/Regina";const P=Date.prototype;[["toLocaleString",{}],["toLocaleDateString",{}],["toLocaleTimeString",{}]].forEach(([k])=>{const o=P[k];P[k]=function(loc,opt){opt=opt?Object.assign({},opt):{};if(!opt.timeZone)opt.timeZone=TZ;return o.call(this,loc,opt)}})})();
 (function(){
 "use strict";
 /* ================= state & helpers ================= */
@@ -4120,8 +4120,12 @@ function orNotesBody(r,N){N=N||orNotes(r);const nc=orCustNC();
   const txt=(t,sub)=>el("div",{class:"or-note"},el("div",{class:"or-note-t",text:t}),sub?el("div",{class:"hint",text:sub}):null);
   const sec=(t,body)=>el("div",{class:"or-note-sec"},el("h4",{text:t}),body);const none=t=>el("p",{class:"hint",text:t});
   const open=c=>orInvoiceDetail(c,r,()=>orInvoices(r));const isOpen=c=>(c.st||"")[0]!=="C"&&!c.close;
-  const conNote=x=>el("div",{class:"or-note or-note-click",title:"Open contract "+x.cs[0].id,onclick:()=>open(x.cs[0])},el("div",{class:"or-note-t",text:x.t}),
-    el("div",{class:"or-note-cs",onclick:e=>e.stopPropagation()},el("span",{class:"hint",text:x.l+" · "}),...x.cs.slice(0,8).map(c=>el("button",{class:"btn sm or-cbtn"+(isOpen(c)?" on":""),title:(isOpen(c)?"Open":"Closed")+" contract · "+(c.open||""),onclick:()=>open(c)},c.id)),x.cs.length>8?el("button",{class:"btn sm or-cbtn",onclick:()=>orInvoices(r)},"+"+(x.cs.length-8)+" more"):null));
+  const conNote=x=>{const op=x.cs.filter(isOpen),cl=x.cs.filter(c=>!isOpen(c));const list=el("div",{class:"or-note-cs",hidden:true});let cur="";let btns=[];
+    const show=(k,arr)=>{if(cur===k){cur="";list.hidden=true;btns.forEach(b=>b.classList.remove("on"));return}cur=k;btns.forEach(b=>b.classList.toggle("on",b.dataset.k===k));
+      list.replaceChildren(...arr.map(c=>el("button",{class:"btn sm or-cbtn",title:"Date out "+(c.open||"?")+(c.close?" · closed "+c.close:""),onclick:()=>open(c)},c.id+(c.open?" · "+c.open:""))));list.hidden=false};
+    const mk=(k,l,arr)=>arr.length?el("button",{class:"btn sm or-tg","data-k":k,onclick:e=>{e.stopPropagation();show(k,arr)}},l+" ("+arr.length+") ▾"):null;
+    btns=[mk("o","Open contracts",op),mk("c","Closed contracts",cl)].filter(Boolean);
+    return el("div",{class:"or-note"},el("div",{class:"or-note-t or-note-click",title:"Click to open contract "+x.cs[0].id,onclick:()=>open(x.cs[0])},x.t),el("div",{class:"or-note-bar"},el("span",{class:"pill p-idle",text:x.l}),...btns),list)};
   return [sec("Our team note",N.team.length?el("div",{},...N.team.map(x=>txt(x.t,x.by))):none("No team note yet.")),
     sec("Customer note (POR customer record)",N.notes?txt(N.notes):none(!r.porNum?"Not linked to a Point of Rental customer.":nc.has?"No note on this customer in Point of Rental.":nc.seen?"The uploaded POR 9 Customer list has no Notes column.":"Shows after the next POR 9 Customer list upload.")),
     sec("Contract comments (POR · click to open the contract)",!OR.por?none(OR.porErr||"Point of Rental contracts not loaded for your account."):N.con.length?el("div",{},...N.con.map(conNote)):none(r.porNum?"No comments on this customer's contracts.":"Not linked to a Point of Rental customer."))]}
@@ -4146,8 +4150,29 @@ const orNeedGate=r=>{const t=OR_NOK.get(r.fmKey);return !(t&&Date.now()-t<10*600
 /* Backspace = back (contract → all contracts → company card) */
 document.addEventListener("keydown",e=>{if(e.key!=="Backspace"||e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey)return;const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;
   const d=$("#drawerHost .drawer");if(!d||typeof d._back!=="function")return;e.preventDefault();d._back()});
-document.head.append(el("style",{text:".or-note-sec{margin:10px 0 4px}.or-note-sec h4{margin:0 0 4px}.or-note{border-left:3px solid var(--acc);background:var(--acc-soft);border-radius:6px;padding:7px 10px;margin:6px 0}.or-note-t{white-space:pre-wrap;word-break:break-word;font-weight:600}.or-npill{background:var(--acc-soft);color:var(--acc);border:1px solid var(--acc)}.or-gate .or-note{font-size:15px}.or-note-click{cursor:pointer}.or-note-click:hover{filter:brightness(1.15)}.or-note-cs{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:6px}.or-cbtn{padding:1px 8px;font-family:var(--f-mono,monospace)}.or-cbtn.on{border-color:var(--acc);color:var(--acc)}"}));
+document.head.append(el("style",{text:".or-note-sec{margin:14px 0 4px}.or-note-sec h4{margin:0 0 6px;padding:5px 10px;border-radius:8px;background:var(--acc-soft);color:var(--acc);font-weight:800;letter-spacing:.06em}.or-note-bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px}.or-tg.on{background:var(--acc);color:#fff;border-color:var(--acc)}.or-note{border-left:3px solid var(--acc);background:var(--acc-soft);border-radius:6px;padding:7px 10px;margin:6px 0}.or-note-t{white-space:pre-wrap;word-break:break-word;font-weight:600}.or-npill{background:var(--acc-soft);color:var(--acc);border:1px solid var(--acc)}.or-gate .or-note{font-size:15px}.or-note-click{cursor:pointer}.or-note-click:hover{filter:brightness(1.15)}.or-note-cs{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:6px}.or-cbtn{padding:1px 8px;font-family:var(--f-mono,monospace)}.or-cbtn.on{border-color:var(--acc);color:var(--acc)}"}));
 
+/* v44 search boxes work like the header search: typing shows suggestions under the box (no page reload); Enter or a click applies the search */
+(function(){const PH=["Search company, contact, phone, email, POR #…","Search company, person, phone, email, POR #…"];
+  const slow=t=>t&&t.tagName==="INPUT"&&(t.id==="cdSearch"||t.id==="orMailSearch"||t.getAttribute("aria-label")==="Search companies"||!!t.closest(".prnav")||PH.includes(t.placeholder));
+  let box=null,tgt=null,idx=-1,cache=null,cacheAt=0;
+  const pool=t=>{if(t.closest(".prnav")){try{return prAllCats(prList()).flatMap(x=>x.c.items.map(i=>({l:i.name,s:i.code||x.c.name})))}catch(e){return []}}
+    if(!cache||Date.now()-cacheAt>30000){try{cache=orBuild({all:true}).map(r=>({l:r.name,s:[r.porNum?"POR #"+r.porNum:"",(r.aka||[]).join(", ")].filter(Boolean).join(" · "),k:(r.name+" "+(r.aka||[]).join(" ")+" "+(r.porNum||"")).toLowerCase()}))}catch(e){cache=[]}cacheAt=Date.now()}return cache};
+  const close=()=>{if(box){box.remove();box=null}idx=-1};
+  const apply=(t,v)=>{if(v!=null)t.value=v;close();t.__applied=t.value;t.__pass=true;t.dispatchEvent(new Event("input",{bubbles:true}));t.__pass=false;
+    setTimeout(()=>{const n=t.id?document.getElementById(t.id):null;if(n&&n!==t){n.focus()}},400)};
+  const draw=t=>{const q=t.value.trim().toLowerCase();close();tgt=t;if(!q)return;const P=pool(t);const hits=[];for(const x of P){const k=x.k||(x.l+" "+x.s).toLowerCase();if(k.includes(q)){hits.push(x);if(hits.length>=8)break}}
+    const r=t.getBoundingClientRect();box=el("div",{class:"qsug",style:`left:${r.left}px;top:${r.bottom+4}px;width:${Math.max(r.width,320)}px`});
+    box.append(el("div",{class:"qs-i qs-go",onmousedown:e=>{e.preventDefault();apply(t)}},"Search “"+t.value.trim()+"” ",el("span",{class:"hint",text:"press Enter"})));
+    for(const x of hits)box.append(el("div",{class:"qs-i",onmousedown:e=>{e.preventDefault();apply(t,x.l)}},el("b",{text:x.l}),x.s?el("span",{class:"hint",text:" "+x.s}):null));
+    if(!hits.length)box.append(el("div",{class:"qs-i hint",text:"No name matches — Enter searches contacts, phones and emails too."}));document.body.append(box)};
+  window.addEventListener("input",e=>{const t=e.target;if(!slow(t)||t.__pass)return;e.stopImmediatePropagation();if(!t.value.trim()&&t.__applied){apply(t);return}draw(t)},true);
+  window.addEventListener("keydown",e=>{const t=e.target;if(!slow(t))return;
+    if(e.key==="Enter"){if(t.value!==(t.__applied==null?t.defaultValue:t.__applied)){e.preventDefault();e.stopImmediatePropagation();const it=box&&idx>0?box.children[idx]:null;if(it){it.dispatchEvent(new MouseEvent("mousedown"));return}apply(t)}else close();return}
+    if(e.key==="Escape"&&box){e.stopImmediatePropagation();close();return}
+    if((e.key==="ArrowDown"||e.key==="ArrowUp")&&box){e.preventDefault();const n=box.children.length;idx=(idx+(e.key==="ArrowDown"?1:-1)+n)%n;[...box.children].forEach((c,i)=>c.classList.toggle("on",i===idx))}},true);
+  document.addEventListener("focusout",e=>{if(e.target===tgt)setTimeout(close,150)});window.addEventListener("scroll",()=>close(),true);
+  document.head.append(el("style",{text:".qsug{position:fixed;z-index:9999;background:var(--panel,#0b1622);border:1px solid var(--acc);border-radius:12px;box-shadow:0 12px 30px rgba(0,0,0,.45);padding:6px;max-height:360px;overflow:auto}.qs-i{padding:8px 10px;border-radius:8px;cursor:pointer;font-size:14px}.qs-i:hover,.qs-i.on{background:var(--acc-soft)}.qs-go{color:var(--acc);font-weight:700;border-bottom:1px solid var(--line);border-radius:8px 8px 0 0}"}))})();
 /* drawer listing companies (used by every company-count KPI) */
 function orCoList(title,rows,sub){const host=$("#drawerHost");host.textContent="";document.body.style.overflow="hidden";
   const q=el("input",{class:"inp",type:"search",placeholder:"Filter companies, contacts, POR #…"});const box=el("div");
