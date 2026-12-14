@@ -4114,7 +4114,7 @@ function orNotes(r){const N={team:[],comments:"",notes:"",con:[],n:0};if(!r)retu
   if(r.manual&&r.manual.notes&&!N.team.some(x=>x.t===r.manual.notes))N.team.push({t:r.manual.notes,by:"Companies page"});
   for(const c of (r.contacts||[]))if(c.notes&&!N.team.some(x=>x.t===c.notes))N.team.push({t:c.notes,by:c.from||"Contact list"});
   const cu=r.cust||{};N.comments=String(cu.comments||"").trim();N.notes=String(cu.notes||"").trim();
-  if(OR.por&&r.porNum){const seen=new Map();for(const c of orInvoicesFor(r)){if((c.st||"")[0]==="C")continue;for(const [k,l] of [["notes","Contract notes"],["dnotes","Delivery notes"],["pnotes","Pickup notes"]]){const t=String(c[k]||"").trim();if(!t)continue;const key=l+"|"+t;if(seen.has(key))seen.get(key).ids.push(c.id);else{const x={l,t,ids:[c.id]};seen.set(key,x);N.con.push(x)}}}}
+  if(OR.por&&r.porNum){const seen=new Map();for(const c of orInvoicesFor(r)){if((c.st||"")[0]==="C"||c.close)continue;for(const [k,l] of [["notes","Contract notes"],["dnotes","Delivery notes"],["pnotes","Pickup notes"]]){const t=String(c[k]||"").trim();if(!t)continue;const key=l+"|"+t;if(seen.has(key))seen.get(key).ids.push(c.id);else{const x={l,t,ids:[c.id]};seen.set(key,x);N.con.push(x)}}}}
   N.n=N.team.length+(N.comments?1:0)+(N.notes?1:0)+N.con.length;return N}
 function orNotesBody(r,N){N=N||orNotes(r);const nc=orCustNC();
   const txt=(t,sub)=>el("div",{class:"or-note"},el("div",{class:"or-note-t",text:t}),sub?el("div",{class:"hint",text:sub}):null);
