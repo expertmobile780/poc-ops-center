@@ -3037,8 +3037,10 @@ function crunch(T){
   const I=k=>it.ix(k),num={},grp=new Map();
   for(const r of it.rows){const key=String(r[I("KEY")]||"").trim();if(!key)continue;const pk=key.replace(/#\d+$/,"").toUpperCase();
     const q=+r[I("QTY")]||0,type=(r[I("TYPE")]||"").trim(),inact=/^true$/i.test(r[I("Inactive")]||"");
-    num[(r[I("NUM")]||"").trim()]=pk;let g=grp.get(pk);if(!g){g={names:[],types:[],oh:0,cost:[],sell:[],vend:[],cq:[],ns:true};grp.set(pk,g)}
-    g.names.push((r[I("Name")]||"").trim());if(I("CaseQty")>=0){const cq=+r[I("CaseQty")];if(cq>1)g.cq.push(cq)}g.types.push(type);if(!inact)g.oh+=Math.max(0,q);
+    num[(r[I("NUM")]||"").trim()]=pk;let g=grp.get(pk);if(!g){g={names:[],types:[],oh:0,ohP:0,ohC:0,hasE:false,cost:[],sell:[],vend:[],cq:[],ns:true};grp.set(pk,g)}
+    const child=/#\d+$/.test(key);if(!child){g.pk0=key;g.pn=(r[I("Name")]||"").trim();g.pt=type;g.pc=(r[I("Category")]||"").trim();g.pi=inact;g.pp=(r[I("PartNumber")]||"").trim();g.pm=(r[I("MANF")]||"").trim();g.ps=+r[I("SELL")]||0;if(type==="E")g.hasE=true}
+    g.names.push((r[I("Name")]||"").trim());if(I("CaseQty")>=0){const cq=+r[I("CaseQty")];if(cq>1)g.cq.push(cq)}g.types.push(type);if(!inact){if(child)g.ohC+=Math.max(0,q);else g.ohP+=q}
+    g.oh=g.hasE?Math.max(0,g.ohP):Math.max(0,g.ohP)+g.ohC;
     const pp=+r[I("PURP")];if(pp>0)g.cost.push(pp);const sp=+r[I("SELL")];if(!isNaN(sp))g.sell.push(sp);const vn=+r[I("VendorNumber1")];if(vn>0)g.vend.push(vn);
     if(!(q>=9000||["M","T","V"].includes(type)))g.ns=false}
   // contracts
@@ -3065,7 +3067,10 @@ function crunch(T){
     if(!s&&g.oh<=0)continue;const ven=modeOf(g.vend);let lt=median(ltP.get(pk)||[]),lts="item";if(lt==null&&ven!=null){lt=median(ltV.get(String(ven))||[]);lts=lt==null?"":"vendor"}if(lt==null)lts="";
     const r={k:pk,n:name,t:modeOf(g.types)||"",v:ven!=null?(vname[String(ven)]||String(ven)):"",oh:g.oh,oo:oo.get(pk)||0,c:median(g.cost),s:median(g.sell),lt,lts};if(g.cq.length)r.cq=modeOf(g.cq);
     if(s){r.m=s.m;r.w=s.w;r.ls=s.ls.toISOString().slice(0,10)}prods.push(r)}
-  return {prods,first:first&&first.toISOString().slice(0,10),last:last&&last.toISOString().slice(0,10),ltAll:median(ltAll),
+  /* every item in the item master (one line per item; serialized items counted from their parent line, not parent + serial lines) */
+  const items=[];for(const [pk,g] of grp){if(!g.pk0&&!g.names.length)continue;const ven=modeOf(g.vend);const qty=g.hasE?g.ohP:(g.pk0?g.ohP:0)+g.ohC;
+    items.push([g.pk0||pk,g.pn||modeOf(g.names.filter(Boolean))||pk,g.pt||modeOf(g.types)||"",Math.round(qty*100)/100,median(g.cost),g.pk0?g.ps:median(g.sell),g.pc||"",ven!=null?(vname[String(ven)]||String(ven)):"",g.pi?1:0,g.pp||"",g.pm||""])}
+  return {prods,items,first:first&&first.toISOString().slice(0,10),last:last&&last.toISOString().slice(0,10),ltAll:median(ltAll),
     counts:{items:it.rows.length,contracts:tr.rows.length,lines:li.rows.length}}}
 
 /* ---------- Min / Max maths ---------- */
@@ -3099,10 +3104,12 @@ function invCalc(){const P=(S.inv&&S.inv.prods)||[];const st=invSet(),W=invWindo
 async function invLoad(force){if(S.inv&&!force)return;if(!S.db)throw new Error("No database");
   const snap=await S.db.collection("inv").get();const docs={};snap.docs.forEach(d=>docs[d.id]=d.data());
   const meta=docs.meta||null,prods=[];if(meta)for(let i=0;i<(meta.parts||0);i++)prods.push(...((docs["p"+i]||{}).items||[]));
-  S.inv={meta,settings:docs.settings||{},prods};S._invCalc=null}
+  let items=null;try{if(docs.items&&docs.items.rows)items=JSON.parse(docs.items.rows)}catch(e){}
+  S.inv={meta,settings:docs.settings||{},prods,items,itemsAt:docs.items&&docs.items.at,catmap:(docs.catmap&&docs.catmap.map)||{}};S._invCalc=null}
 async function invSave(res,sources){const CH=1000,parts=Math.ceil(res.prods.length/CH),old=(S.inv&&S.inv.meta&&S.inv.meta.parts)||0;
   for(let i=0;i<parts;i++)await S.db.doc("inv/p"+i).set({items:res.prods.slice(i*CH,(i+1)*CH)});
   for(let i=parts;i<old;i++)await S.db.doc("inv/p"+i).delete().catch(()=>{});
+  if(res.items)await S.db.doc("inv/items").set({at:new Date().toISOString(),count:res.items.length,rows:JSON.stringify(res.items)});
   const months={};for(const p of res.prods)for(const ym in (p.m||{}))months[ym]=(months[ym]||0)+p.m[ym][0];
   const ms=Object.keys(months).sort(),med=median(Object.values(months))||0,autoStart=ms.find(m=>months[m]>=med*0.1)||ms[0]||"";
   const meta={at:new Date().toISOString(),by:(S.me&&S.me.name)||"",parts,count:res.prods.length,first:res.first,last:res.last,exported:sources.exported||new Date().toISOString().slice(0,10),autoStart,ltAll:res.ltAll,counts:res.counts,sources};
@@ -3419,7 +3426,13 @@ INV_TABS.files=b=>{const host=el("div",{class:"mt"},loaderNode("Loading files…
         :el("p",{class:"hint",text:"No files yet."})))}catch(e){host.replaceChildren(el("p",{class:"diff",text:"Could not load the file library: "+(e.message||e)}))}};
   b.append(dz,host,uploadHistory("products","Upload footprint — who uploaded, downloaded or deleted"));loadList()};
 
-INV_TABS.settings=b=>{const s=invSet();const st=Object.assign({},s);const W=invWindow();
+async function invRecalcLib(status){const say=t=>{if(status)status.textContent=t};say("Reading the latest Point of Rental files from the library…");
+  const L=await libList();const T={},files={};for(const k of Object.keys(POR)){const f=L.find(x=>x.por===k);if(!f)continue;say("Reading "+f.name+"…");T[k]=await fileText(f.name,(await libGet(f)).buffer);files[k]=f.name}
+  const miss=Object.keys(POR).filter(k=>POR[k].need&&!T[k]);if(miss.length)throw new Error("missing in the library: "+miss.map(k=>POR[k].l).join(", "));
+  say("Recalculating…");await sleep(30);const res=crunch(T);const exp=(S.inv&&S.inv.meta&&S.inv.meta.exported)||null;
+  await invSave(res,{exported:exp,files});footprint("products","recalc","Products recalculated from the library",Object.values(files).join(", "),res.prods.length,"products");S._invCalc=null;return res}
+function invRecalcBtn(){const st=el("span",{class:"hint"});return el("div",{class:"filters",style:"margin:6px 0 0"},el("button",{class:"btn sm pri",onclick:async e=>{const bt=e.currentTarget;bt.disabled=true;try{const res=await invRecalcLib(st);toast(`Recalculated: ${fmt(res.items.length)} items, ${fmt(res.prods.length)} products`);render(true)}catch(x){st.textContent="✗ "+(x.message||x);bt.disabled=false}}},icon("wrench"),"Recalculate from the library"),st)}
+INV_TABS.settings=b=>{b.append(el("div",{class:"card mt"},el("h3",{text:"Recalculate products"}),el("p",{class:"hint",text:"Re-reads the newest Point of Rental files already in Products → Files and rebuilds every number (Min / Max, best sellers, All inventory). Use it after a fix, or when numbers look wrong."}),invRecalcBtn()));const s=invSet();const st=Object.assign({},s);const W=invWindow();
   const inp=(k,l,h,attrs)=>el("label",{},l,el("input",Object.assign({type:"number",value:st[k],oninput:e=>{st[k]=e.target.type==="month"?e.target.value:+e.target.value}},attrs||{})),el("span",{class:"hint",text:h}));
   b.append(el("div",{class:"card mt"},el("h3",{text:"Min / Max settings"}),el("div",{class:"form invform"},
     inp("sl","Service level","0.95 = 95% chance of not running out during a lead time. 0.90 leaner, 0.98 safer.",{step:"0.01",min:"0.5",max:"0.999"}),
@@ -3646,7 +3659,23 @@ INV_TABS.rental=b=>{const C=rentalCalc();if(!C){b.append(availEmpty("rental"));r
     el("input",{type:"search",placeholder:"Search item or category…",oninput:e=>{q=e.target.value.toLowerCase();fill()}}),expBtn("Rental-fleet",R_HEAD,()=>list().map(rRow)),el("button",{class:"btn sm pri",onclick:()=>rentalReport()},icon("dl"),"Rental Excel report")),host));fill();
   b.append(countNote("rental",all.filter(r=>r.virt),all.filter(r=>!r.virt&&r.own>=1000),R_COLS,R_HEAD,rRow))};
 /* ----- all inventory maths ----- */
-function stockCalc(){const d=S.avail&&S.avail.stock;if(!d)return null;const mm=new Map();try{for(const r of calcRows())mm.set(r.k,r)}catch(_){}
+const INV_TYPE={S:"Sale",E:"Sale · serialized",F:"Sale · by length",B:"Part",K:"Kit",M:"Misc sale",V:"Rental",A:"Rental accessory",R:"Misc rental",T:"Other (T)"};
+const INV_CAT_DEF={"241":"Scada Tower","204":"Other Radio Accessories","213":"Scada Accessories","239":"Service Accessories","244":"Wirox Accessories","240":"Scada Parts","243":"Subscription","228":"Other Sales","237":"Sat phone","209":"Cell Phone Accessories","208":"Cell Phone","216":"Hytera Accessories","215":"E-commerce","229":"General Labour","245":"Service Labour","238":"Scada Booster","210":"Special Order","230":"President Accessories","242":"Telus Discount","224":"Inrico Accessories","231":"President Radio","225":"Inrico PoC Radio","218":"Hytera Handheld Radio","248":"Repair Labour","205":"Belfone Accessories","207":"Belfone Portable Radio","206":"Belfone Mobile Radio","220":"Hytera Truck radio","221":"Icom Accessories","222":"Icom Mobile Radio","223":"Icom Portable Radio","211":"Servers/Gateway","226":"Open Box","227":"Other Radio","219":"Hytera Repeater","246":"Scada Labour","247":"Scada Truck Charges","32":"Shipping","212":"Rental Tower Repeater/Site","232":"Rental Non IS Radio","233":"Rental Radio","234":"Rental Base Station","217":"Demo","214":"Rental Accessories","236":"Rental Data Hub","235":"Rental Boosters"};
+function invCatMap(){const cm=Object.assign({},INV_CAT_DEF,(S.inv&&S.inv.catmap)||{});const d=S.avail&&S.avail.stock;if(!d||!S.inv||!S.inv.items)return cm;
+  const byKey=new Map();for(const x of d.rows){const c=catName(x[10]);if(c&&c!=="(none)")byKey.set(String(x[0]).replace(/#\d+$/,"").toUpperCase(),c)}
+  const votes={};for(const it of S.inv.items){const c=byKey.get(String(it[0]).toUpperCase());if(c&&it[6]){const v=votes[it[6]]=votes[it[6]]||{};v[c]=(v[c]||0)+1}}
+  let changed=false;for(const n in votes){const best=Object.entries(votes[n]).sort((a,b)=>b[1]-a[1])[0][0];if(cm[n]!==best){cm[n]=best;changed=true}}
+  if(changed&&(S.role==="admin"||S.role==="manager")&&!S._cmSave){S._cmSave=1;S.inv.catmap=cm;S.db.doc("inv/catmap").set({map:cm,at:new Date().toISOString()}).catch(()=>{}).finally(()=>{S._cmSave=0})}
+  return cm}
+function stockCalc(){if(S.inv&&S.inv.items&&S.inv.items.length)return stockCalcItems();return stockCalcAvail()}
+function stockCalcItems(){const mm=new Map();try{for(const r of calcRows())mm.set(r.k,r)}catch(_){}const cm=invCatMap();const av=new Map();const d=S.avail&&S.avail.stock;
+  if(d)for(const x of d.rows)av.set(String(x[0]).replace(/#\d+$/,"").toUpperCase(),x);
+  const rows=S.inv.items.map(it=>{const [k,n,t,q,cost,sell,cnum,ven,inact,part,manf]=it;const pk=String(k).toUpperCase(),m=mm.get(pk),a=av.get(pk);const cat=a?catName(a[10]):(cm[cnum]||(cnum?"Category "+cnum:"(none)"));
+    const price=a&&a[6]!=null?a[6]:(sell||null);const rental=["V","A","R"].includes(t);const virt=!rental&&(["M","K"].includes(t)||VIRT(q,cat)||NONSTOCK_RX.test(n)&&!/cable|coax|kit/i.test(n));
+    const qty=virt?null:q;const st=inact?"Inactive":rental?"Rental item":virt?"Non-stock":qty<0?"Negative — check":qty===0?"Zero stock":"In stock";
+    return {k,n,cat,num:"",part,qty,own:q,inn:q,price,virt:virt||rental||!!inact,rental,inact:!!inact,typ:INV_TYPE[t]||t,ven,manf,st,retail:!virt&&!rental&&!inact&&qty>0&&price!=null?qty*price:0,cost:m&&m.c!=null?m.c:(cost??null),costVal:(m&&m.c!=null?m.c:cost)!=null&&qty>0&&!rental&&!inact?qty*(m&&m.c!=null?m.c:cost):null,min:m?m.min:null,max:m?m.max:null,mstat:m?m.status:"",sold:m?m.sold:null,cover:m?m.cover:null}});
+  const im=S.inv.meta||{};return {rows,at:S.inv.itemsAt||im.at,by:im.by,file:"the Point of Rental item master ("+fmt(rows.length)+" items)",fromItems:true}}
+function stockCalcAvail(){const d=S.avail&&S.avail.stock;if(!d)return null;const mm=new Map();try{for(const r of calcRows())mm.set(r.k,r)}catch(_){}
   const rows=d.rows.map(x=>{const [k,own,inn,num,part,n,price,,,,cat]=x;const virt=VIRT(own,cat),pk=k.replace(/#\d+$/,"").toUpperCase(),m=mm.get(pk);
     const qty=virt?null:own;const st=virt?"Non-stock":qty<0?"Negative — check":qty===0?"Zero stock":"In stock";
     return {k,n,cat:catName(cat),num,part,qty,own,inn,price,virt,st,retail:qty>0&&price!=null?qty*price:0,cost:m&&m.c!=null?m.c:null,costVal:m&&m.c!=null&&qty>0?qty*m.c:null,min:m?m.min:null,max:m?m.max:null,mstat:m?m.status:"",sold:m?m.sold:null,cover:m?m.cover:null}});
@@ -3658,12 +3687,13 @@ const S_COLS=[{l:"Item",v:r=>r.k},{l:"Description",v:r=>r.n},{l:"Category",v:r=>
 const S_HEAD=["Item","Description","Category","Qty on hand","Price","Retail value","Unit cost","Cost value","MIN","MAX","Min/Max status","Sold in window","Days of cover","Stock status"];
 const sRow=r=>[r.k,r.n,r.cat,r.qty??"",r.price??"",Math.round(r.retail*100)/100,r.cost??"",r.costVal!=null?Math.round(r.costVal*100)/100:"",r.min??"",r.max??"",r.mstat,r.sold??"",r.cover!=null?Math.round(r.cover):"",r.st];
 INV_TABS.stock=b=>{const C=stockCalc();if(!C){b.append(availEmpty("stock"));return}
-  const all=C.rows,stk=all.filter(r=>!r.virt),inS=stk.filter(r=>r.qty>0),zero=stk.filter(r=>r.qty===0),neg=stk.filter(r=>r.qty<0),ns=all.filter(r=>r.virt);
+  const all=C.rows,stk=all.filter(r=>!r.virt),inS=stk.filter(r=>r.qty>0),zero=stk.filter(r=>r.qty===0),neg=stk.filter(r=>r.qty<0),ns=all.filter(r=>r.virt&&!r.rental&&!r.inact),rent=all.filter(r=>r.rental&&!r.inact),inact=all.filter(r=>r.inact);
   const sum=(L,k)=>L.reduce((a,r)=>a+(r[k]||0),0);const pop=(t,s,L,si)=>()=>listPop(t,s,L,S_COLS,si==null?5:si,[S_HEAD,sRow]);
   const over=inS.filter(r=>r.mstat==="Above max"),need=stk.filter(r=>r.mstat==="REORDER"||r.mstat==="OUT OF STOCK");
-  b.append(el("p",{class:"hint mt",text:`From ${C.file} · uploaded ${whenTxt(C.at)}${C.by?" by "+C.by:""}. Retail value = quantity × price from the file. Cost, MIN and MAX come from the Min / Max data when the item matches.`}),
+  if(!C.fromItems)b.append(el("div",{class:"card mt",style:"border-color:var(--warn)"},el("b",{text:"This list only shows the items in the last Item Availability file."}),el("p",{class:"hint",text:"Click Recalculate so every item in the Point of Rental item master is listed here (with serialized radios counted once)."}),invRecalcBtn()));
+  b.append(el("p",{class:"hint mt",text:C.fromItems?`Every item in ${C.file} · updated ${whenTxt(C.at)}${C.by?" by "+C.by:""}. Quantity = Point of Rental quantity on hand (serialized items such as radios are counted once, from the item line, not once more per serial number). Price and category come from the All inventory file when the item is in it, otherwise from the item master. Cost, MIN and MAX come from Min / Max.`:`From ${C.file} · uploaded ${whenTxt(C.at)}${C.by?" by "+C.by:""}. Retail value = quantity × price from the file. Cost, MIN and MAX come from the Min / Max data when the item matches.`}),
     el("div",{class:"kpis mt"},
-      kpi({label:"Items listed",value:stk.length,note:`${fmt(ns.length)} non-stock items (services, fees) left out`,ic:"products",onClick:pop("All stock items",`${fmt(stk.length)} items`,stk)}),
+      kpi({label:"Items listed",value:stk.length,note:C.fromItems?`${fmt(rent.length)} rental · ${fmt(ns.length)} non-stock · ${fmt(inact.length)} inactive listed separately`:`${fmt(ns.length)} non-stock items (services, fees) left out`,ic:"products",onClick:pop("All stock items",`${fmt(stk.length)} items`,stk)}),
       kpi({label:"Items in stock",value:inS.length,note:`${fmt(sum(inS,"qty"))} units on hand`,ic:"check",cls:"solid",onClick:pop("Items in stock","Quantity above zero",inS)}),
       kpi({label:"Retail value",value:Math.round(sum(inS,"retail")),fmtFn:money,note:`cost value ${money(sum(inS,"costVal"))} (items with cost)`,ic:"money",cls:"solid",onClick:pop("Stock by retail value","Quantity × price",inS)}),
       kpi({label:"Zero stock",value:zero.length,note:"listed but none on hand",ic:"x",onClick:pop("Zero stock","Quantity = 0",zero,4)}),
@@ -3675,9 +3705,9 @@ INV_TABS.stock=b=>{const C=stockCalc();if(!C){b.append(availEmpty("stock"));retu
   b.append(el("div",{class:"grid g2 mt"},el("div",{class:"card"},el("h3",{text:"By category"}),table([{l:"Category",v:x=>x.cat},{l:"Items",v:x=>x.items,num:1},{l:"In stock",v:x=>x.inS,num:1},{l:"Units",v:x=>x.units,num:1},{l:"Retail $",v:x=>x.retail,f:x=>money(x.retail),num:1}],[...cm.values()],{sort:4,dir:-1,limit:60,onRow:x=>listPop(x.cat,`${fmt(x.items)} items`,x.L,S_COLS,5,[S_HEAD,sRow])})),
     el("div",{class:"card"},el("h3",{text:"Top 12 by retail value"}),hbars(top.map(r=>({l:r.n.slice(0,34),v:Math.round(r.retail),title:r.k}))))));
   let st="stock",q="";const host=el("div");
-  const list=()=>(st==="stock"?stk:st==="all"?all:st==="in"?inS:st==="zero"?zero:st==="neg"?neg:ns).filter(r=>!q||(r.k+" "+r.n+" "+r.cat).toLowerCase().includes(q));
+  const list=()=>(st==="stock"?stk:st==="all"?all:st==="in"?inS:st==="zero"?zero:st==="neg"?neg:st==="rent"?rent:st==="inact"?inact:ns).filter(r=>!q||(r.k+" "+r.n+" "+r.cat+" "+(r.part||"")+" "+(r.manf||"")+" "+(r.ven||"")).toLowerCase().includes(q));
   const fill=()=>{const L=list();host.replaceChildren(el("div",{class:"filters"},el("b",{class:"invcount",text:`${fmt(L.length)} items · ${fmt(L.reduce((a,r)=>a+Math.max(0,r.qty||0),0))} units · ${money(sum(L,"retail"))} retail`})),table(S_COLS,L,{sort:5,dir:-1,limit:1000}))};
-  b.append(el("div",{class:"card mt"},el("h3",{text:"All inventory items"}),el("div",{class:"filters"},el("select",{onchange:e=>{st=e.target.value;fill()}},[["stock","All stock items"],["in","In stock"],["zero","Zero stock"],["neg","Negative quantity"],["ns","Non-stock (services, fees)"],["all","Everything in the file"]].map(([k,l])=>el("option",{value:k},l))),
+  b.append(el("div",{class:"card mt"},el("h3",{text:"All inventory items"}),el("div",{class:"filters"},el("select",{onchange:e=>{st=e.target.value;fill()}},[["stock","All stock items"],["in","In stock"],["zero","Zero stock"],["neg","Negative quantity"],...(C.fromItems?[["rent","Rental items"],["inact","Inactive items"]]:[]),["ns","Non-stock (services, fees)"],["all",C.fromItems?"Everything in Point of Rental":"Everything in the file"]].map(([k,l])=>el("option",{value:k},l))),
     el("input",{type:"search",placeholder:"Search item or category…",oninput:e=>{q=e.target.value.toLowerCase();fill()}}),expBtn("All-inventory",S_HEAD,()=>list().map(sRow)),el("button",{class:"btn sm pri",onclick:()=>stockReport()},icon("dl"),"Inventory Excel report")),host));fill();
   b.append(countNote("stock",ns,stk.filter(r=>r.qty>=1000),S_COLS,S_HEAD,sRow))};
 function countNote(kind,left,bulk,cols,head,row){const lc={};for(const r of left){const k=/labour/i.test(r.cat)?"Labour":/subscription/i.test(r.cat)?"Subscriptions":/charges/i.test(r.cat)?"Charges (truck, km)":/discount/i.test(r.cat)?"Discounts":"Placeholder qty (9,999 / 99,999)";lc[k]=(lc[k]||0)+1}
@@ -3693,6 +3723,7 @@ function availEmpty(kind){return el("div",{class:"card mt"},el("h3",{text:`No ${
 function availSlots(){const box=el("div");const ws=weekStart();const out=el("div");
   const handle=async(f,kind)=>{if(!f)return;out.replaceChildren(el("p",{class:"hint",text:"Reading "+f.name+"…"}));S.invBusy=true;
     try{if(f.size>25*1048576)throw new Error("over 25 MB");const buf=await f.arrayBuffer();const text=await fileText(f.name,buf);const res=parseAvail(text);
+      {const prev=S.avail&&S.avail[kind]&&S.avail[kind].rows?S.avail[kind].rows.length:0;if(prev>50&&res.rows.length<prev*0.6&&!confirm(`This file has only ${res.rows.length} items — the last ${AVAIL[kind].l} file had ${prev}. It may be a filtered export (a search, a category or "Recently viewed"). Save it anyway?`)){out.replaceChildren(el("p",{class:"hint",text:"Cancelled — export the full list from Item Availability and upload it again."}));S.invBusy=false;return}}
       if(res.kind!==kind&&!confirm(`This file looks like the ${AVAIL[res.kind].l} export, but you used the ${AVAIL[kind].l} slot. Save it as ${AVAIL[kind].l} anyway?`)){out.replaceChildren(el("p",{class:"hint",text:"Cancelled — use the "+AVAIL[res.kind].l+" slot."}));S.invBusy=false;return}
       const m=/(\d{4})\.(\d{2})\.(\d{2})/.exec(f.name);await libPut(f,buf,kind);await availSave(kind,res,f.name,m?`${m[1]}-${m[2]}-${m[3]}`:null);
       out.replaceChildren(el("p",{class:"hint",style:"color:var(--ok)",text:`✓ ${AVAIL[kind].l} updated from ${f.name} — ${fmt(res.rows.length)} items.`}));toast(AVAIL[kind].l+" updated")}
@@ -5101,7 +5132,7 @@ async function prImport(file){const X=await loadXLSX().catch(e=>{toast(e.message
 const BT_G=[["poc","PoC radios","--acc"],["radio","Two-way / DMR radios","--ok"],["acc","Accessories","--acc2"],["other","Other products","--idle"]];
 const BT_L=Object.fromEntries(BT_G.map(g=>[g[0],g[1]]));
 const BT={per:"win",by:"amt",g:"poc",q:""};
-function btCats(){const m=new Map();for(const k of ["stock","rental"]){const d=S.avail&&S.avail[k];if(!d||!d.rows)continue;for(const x of d.rows){const key=String(x[0]||"").replace(/#\d+$/,"").toUpperCase();const c=catName(x[10]);if(key&&c&&c!=="(none)"&&!m.has(key))m.set(key,c)}}return m}
+function btCats(){const m=new Map();try{const C=stockCalc();if(C&&C.fromItems)for(const x of C.rows)if(x.cat&&!/^Category \d|\(none\)/.test(x.cat))m.set(String(x.k).toUpperCase(),x.cat)}catch(e){}for(const k of ["stock","rental"]){const d=S.avail&&S.avail[k];if(!d||!d.rows)continue;for(const x of d.rows){const key=String(x[0]||"").replace(/#\d+$/,"").toUpperCase();const c=catName(x[10]);if(key&&c&&c!=="(none)"&&!m.has(key))m.set(key,c)}}return m}
 function btAuto(cat,name){const c=String(cat||"").toLowerCase(),n=String(name||"").toLowerCase();
   const ACC=/batter|charger|\bmic\b|microphone|speaker|antenna|earpiece|ear piece|headset|holster|belt clip|\bclip\b|\bcase\b|cable|coax|adapter|adaptor|knob|mount|connector|lanyard|surveillance|\bptt\b button|power supply|bracket|harness|cover|strap/;
   if(c){if(/cell|phone|e-commerce/.test(c))return "other";if(/accessor/.test(c))return "acc";if(/poc/.test(c))return "poc";if(/radio|repeater|base station|handheld|portable|mobile/.test(c)&&!/cell|phone|scada|booster|rental|data hub|demo/.test(c))return "radio";}
