@@ -3148,7 +3148,7 @@ VIEWS.products=v=>{
   v.append(secH("Products & inventory","Point of Rental sales, best sellers, Min / Max and what to order. Admins and managers only.",el("button",{class:"btn sm pri",title:"Download the full Min / Max workbook (like Product_Min_Max.xlsx)",onclick:()=>invReport()},icon("dl"),"Excel report"),el("button",{class:"btn sm",onclick:()=>{S.invTab="files";render()}},icon("upload"),"Upload / files")));
   const body=el("div");v.append(body);
   if(!S.inv||!S.avail){body.append(loaderNode("Loading products…"));Promise.all([invLoad(),availLoad().catch(()=>{S.avail={}})]).then(()=>render(true)).catch(e=>body.replaceChildren(el("p",{class:"diff",text:"Could not load products: "+(e.message||e)+". If this says permission denied, publish the new firestore.rules."})));return}
-  const tabs=[["overview","Overview"],["summary","Summary"],["monthly","Month by month"],["yearly","Year by year"],["best","Best sellers"],["order","What to order"],["minmax","Min / Max"],["rental","Rental fleet"],["stock","All inventory"],["files","Files"],["settings","Settings"]];
+  const tabs=[["overview","Overview"],["summary","Summary"],["monthly","Month by month"],["yearly","Year by year"],["best","Best sellers"],["bytype","Best by type"],["order","What to order"],["minmax","Min / Max"],["rental","Rental fleet"],["stock","All inventory"],["files","Files"],["settings","Settings"]];
   body.append(el("div",{class:"seg invtabs"},tabs.map(([k,l])=>el("button",{class:S.invTab===k?"on":"",onclick:()=>{S.invTab=k;render(true)}},l))));
   const meta=S.inv.meta;
   if(!meta&&!["files","settings","rental","stock"].includes(S.invTab)){body.append(el("div",{class:"card mt"},el("h3",{text:"No product data yet"}),el("p",{text:"Open Files and upload the Point of Rental exports: Sales lines, Contracts and Item master (required), plus PO headers, PO lines and Vendors for real lead times."}),el("button",{class:"btn pri",onclick:()=>{S.invTab="files";render(true)}},icon("upload"),"Upload files")));return}
@@ -5095,6 +5095,67 @@ async function prImport(file){const X=await loadXLSX().catch(e=>{toast(e.message
   if(!n)throw new Error("No items found in the sheet.");const gone=old.depts.flatMap(d=>d.cats.flatMap(c=>c.items)).filter(i=>!ids.has(i.id)).length;
   if(!confirm(`Load ${n} items in ${L.depts.length} departments from “${file.name}”?\n${added} new · ${gone} removed.\n\nThey open in the editor so you can check them — nothing is saved until you press Save.`))return;
   PR.draft=L;PR.edit=true;render(true)}catch(e){toast((e&&e.message)||String(e))}}
+
+
+/* ================= Best sellers by type: PoC radios · Two-way / DMR radios · Accessories (v46) ================= */
+const BT_G=[["poc","PoC radios","--acc"],["radio","Two-way / DMR radios","--ok"],["acc","Accessories","--acc2"],["other","Other products","--idle"]];
+const BT_L=Object.fromEntries(BT_G.map(g=>[g[0],g[1]]));
+const BT={per:"win",by:"amt",g:"poc",q:""};
+function btCats(){const m=new Map();for(const k of ["stock","rental"]){const d=S.avail&&S.avail[k];if(!d||!d.rows)continue;for(const x of d.rows){const key=String(x[0]||"").replace(/#\d+$/,"").toUpperCase();const c=catName(x[10]);if(key&&c&&c!=="(none)"&&!m.has(key))m.set(key,c)}}return m}
+function btAuto(cat,name){const c=String(cat||"").toLowerCase(),n=String(name||"").toLowerCase();
+  const ACC=/batter|charger|\bmic\b|microphone|speaker|antenna|earpiece|ear piece|headset|holster|belt clip|\bclip\b|\bcase\b|cable|coax|adapter|adaptor|knob|mount|connector|lanyard|surveillance|\bptt\b button|power supply|bracket|harness|cover|strap/;
+  if(c){if(/cell|phone|e-commerce/.test(c))return "other";if(/accessor/.test(c))return "acc";if(/poc/.test(c))return "poc";if(/radio|repeater|base station|handheld|portable|mobile/.test(c)&&!/cell|phone|scada|booster|rental|data hub|demo/.test(c))return "radio";}
+  if(ACC.test(n))return "acc";
+  if(/\bpoc\b|\blte\b|\b4g\b|iconv|push.?to.?talk over/.test(n)&&/radio|portable|handheld|mobile|ptt|walkie/.test(n))return "poc";
+  if(/radio|\bdmr\b|repeater|walkie|two.?way|\bvhf\b|\buhf\b/.test(n))return "radio";
+  return c?"other":"other"}
+const btOver=()=>((S.inv&&S.inv.settings)||{}).bsCat||{};
+function btGroup(r,CM){const cat=CM.get(r.k)||"";const o=btOver();return {cat,g:(cat&&o[cat])||btAuto(cat,r.n)}}
+function btRows(){const P=calcRows().filter(r=>r.m),W=invWindow(),per=BT.per;let rows;
+  if(per==="win")rows=P.filter(r=>r.sold>0).map(r=>({r,sold:r.sold,amt:r.amt,ord:r.ord}));
+  else{const days=+per,from=days?ymOf(new Date(W.end-days*DAY)):null;rows=P.map(r=>{let s=0,a=0,o=0;for(const ym in r.m){if(per==="all"||(per[0]==="y"&&ym.startsWith(per.slice(1)))||(days&&ym>=from)){s+=r.m[ym][0];a+=r.m[ym][1];o+=r.m[ym][2]}}return {r,sold:s,amt:a,ord:o}}).filter(x=>x.sold>0)}
+  const CM=btCats();for(const x of rows){const g=btGroup(x.r,CM);x.cat=g.cat;x.g=g.g}
+  const by=BT.by;const G={};for(const [k] of BT_G){const L=rows.filter(x=>x.g===k).sort((a,c)=>c[by]-a[by]);L.forEach((x,i)=>x.rank=i+1);G[k]=L}return {rows,G,CM}}
+const btSum=(L,k)=>L.reduce((a,x)=>a+(x[k]||0),0);
+const BT_COLS=[{l:"#",v:x=>x.rank,num:1},{l:"Product",v:x=>x.r.k},{l:"Description",v:x=>x.r.n},{l:"Category (POR)",v:x=>x.cat||"",f:x=>x.cat||el("span",{class:"or-z",text:"—"})},{l:"Units",v:x=>x.sold,num:1},{l:"Sales $",v:x=>x.amt,f:x=>money(x.amt),num:1},{l:"Orders",v:x=>x.ord,num:1},{l:"On hand",v:x=>x.r.oh,num:1},{l:"Status",v:x=>x.r.status,f:x=>pill(x.r.status,PSTAT[x.r.status])}];
+INV_TABS.bytype=b=>{const rr=()=>render(true);const {rows,G,CM}=btRows();const by=BT.by,fmtBy=v=>by==="amt"?money(v):fmt(Math.round(v));
+  const M=invMonths().map(m=>m.ym);const pers=[["30","Last 30 days"],["90","Last 90 days"],["win","Min/Max window"],["all","All time"],...[...new Set(M.map(m=>m.slice(0,4)))].map(y=>["y"+y,y])];
+  const perL=(pers.find(p=>p[0]===BT.per)||[,""])[1];
+  b.append(el("div",{class:"filters mt"},el("select",{onchange:e=>{BT.per=e.target.value;rr()}},pers.map(([k,l])=>el("option",{value:k,selected:k===BT.per},l))),
+    el("div",{class:"seg"},[["amt","By sales $"],["sold","By units"],["ord","By # orders"]].map(([k,l])=>el("button",{class:k===by?"on":"",title:k==="sold"?"Cable sold by the foot counts every foot as a unit":"",onclick:()=>{BT.by=k;rr()}},l))),
+    el("button",{class:"btn sm pri",onclick:()=>btExcel(G,perL)},icon("dl"),"Excel report"),
+    (S.role==="admin"||S.role==="manager")?el("button",{class:"btn sm",onclick:()=>btEditCats(rows,CM)},"Group categories"):null));
+  if(!CM.size)b.append(el("p",{class:"hint mt",text:"Tip: upload the “All inventory” Item Availability file (Products → Files) so products are grouped by their Point of Rental category. Until then they are grouped by name."}));
+  b.append(el("div",{class:"kpis mt"},BT_G.slice(0,3).map(([k,l])=>{const L=G[k];return kpi({label:l,value:Math.round(btSum(L,by)),fmtFn:by==="amt"?money:undefined,cls:BT.g===k?"solid":"",ic:k==="acc"?"products":"devices",note:`${fmt(L.length)} products · ${fmt(Math.round(btSum(L,"sold")))} units · ${money(btSum(L,"amt"))}`,onClick:()=>{BT.g=k;rr()}})}),
+    kpi({label:"Other products",value:Math.round(btSum(G.other,by)),fmtFn:by==="amt"?money:undefined,cls:BT.g==="other"?"solid":"",ic:"x",note:`${fmt(G.other.length)} products not in the three groups`,onClick:()=>{BT.g="other";rr()}})));
+  b.append(el("div",{class:"grid g3 mt"},BT_G.slice(0,3).map(([k,l,c])=>el("div",{class:"card"},el("div",{class:"filters",style:"margin:0 0 6px"},el("h3",{style:"flex:1;margin:0",text:"Top 10 "+l}),el("button",{class:"btn sm",onclick:()=>{BT.g=k;rr();setTimeout(()=>{const t=document.getElementById("btList");if(t)t.scrollIntoView({behavior:"smooth"})},60)}},"All "+fmt(G[k].length))),
+    G[k].length?hbars(G[k].slice(0,10).map(x=>({l:x.r.n.slice(0,30),v:Math.round(x[by]),c,title:x.r.k+(x.cat?" · "+x.cat:""),onClick:()=>invItem(x.r)}))):el("p",{class:"hint",text:"No sales in this period."})))));
+  const L=G[BT.g]||[];const qq=BT.q.trim().toLowerCase();const shown=qq?L.filter(x=>(x.r.k+" "+x.r.n+" "+(x.cat||"")).toLowerCase().includes(qq)):L;
+  const qi=el("input",{type:"search",placeholder:"Search product or category…",value:BT.q,onkeydown:e=>{if(e.key==="Enter"){BT.q=e.target.value;rr()}},onsearch:e=>{BT.q=e.target.value;rr()}});
+  b.append(el("div",{class:"card mt",id:"btList"},el("div",{class:"filters",style:"margin:0 0 8px"},el("div",{class:"seg"},BT_G.map(([k,l])=>el("button",{class:BT.g===k?"on":"",onclick:()=>{BT.g=k;rr()}},l+" ("+fmt(G[k].length)+")"))),qi,
+      expBtn("Best-"+BT_L[BT.g].replace(/[^A-Za-z]+/g,"-"),["Rank","Product","Description","Category","Units","Sales $","Orders","On hand","Status"],()=>shown.map(x=>[x.rank,x.r.k,x.r.n,x.cat||"",x.sold,Math.round(x.amt*100)/100,x.ord,x.r.oh,x.r.status]))),
+    el("b",{class:"invcount",text:`${BT_L[BT.g]} · ${perL} · ${fmt(shown.length)} products · ${fmt(Math.round(btSum(shown,"sold")))} units · ${money(btSum(shown,"amt"))} · ${fmt(btSum(shown,"ord"))} order lines`}),
+    table(BT_COLS,shown,{sort:0,dir:1,onRow:x=>invItem(x.r)})));
+  b.append(el("p",{class:"hint mt",text:"Groups come from the Point of Rental category in the All inventory file (categories with “PoC” → PoC radios, other radio categories → Two-way / DMR radios, “Accessories” → Accessories; cell phones and cell phone accessories → Other); products without a category are grouped by name. Admins and managers can change the group of any category with “Group categories”."}))};
+async function btEditCats(rows,CM){const cats=new Map();for(const x of rows){const c=x.cat||"";if(!c)continue;const o=cats.get(c)||{c,n:0,amt:0};o.n++;o.amt+=x.amt;cats.set(c,o)}
+  for(const c of new Set(CM.values()))if(!cats.has(c))cats.set(c,{c,n:0,amt:0});
+  const over=Object.assign({},btOver());const list=[...cats.values()].sort((a,b)=>b.n-a.n||a.c.localeCompare(b.c));
+  const d=el("div",{class:"fmt-scrim",onclick:e=>{if(e.target===d)d.remove()}});
+  const rowsEl=list.map(o=>{const auto=btAuto(o.c,"");const sel=el("select",{onchange:e=>{if(e.target.value==="auto")delete over[o.c];else over[o.c]=e.target.value}},el("option",{value:"auto"},"Automatic ("+BT_L[auto]+")"),...BT_G.map(([k,l])=>el("option",{value:k,selected:over[o.c]===k},l)));
+    return el("tr",{},el("td",{text:o.c}),el("td",{class:"num",text:fmt(o.n)}),el("td",{class:"num",text:money(o.amt)}),el("td",{},sel))});
+  d.append(el("div",{class:"card invpop invdrill",role:"dialog","aria-label":"Group categories"},el("div",{class:"filters",style:"margin:0 0 6px"},el("h3",{style:"flex:1;margin:0",text:"Group Point of Rental categories"}),el("button",{class:"ibtn","aria-label":"Close",onclick:()=>d.remove()},icon("x"))),
+    el("p",{class:"hint",text:"Choose which best-seller group each category belongs to. “Automatic” uses the category name. Saved for everyone."}),
+    el("div",{class:"tbl-wrap"},el("table",{},el("thead",{},el("tr",{},el("th",{text:"Category"}),el("th",{class:"num",text:"Products sold"}),el("th",{class:"num",text:"Sales $"}),el("th",{text:"Group"}))),el("tbody",{},rowsEl))),
+    el("div",{class:"filters mt"},el("button",{class:"btn pri",onclick:async e=>{e.target.disabled=true;try{const st=Object.assign({},(S.inv&&S.inv.settings)||{},{bsCat:over});await S.db.doc("inv/settings").set(st);S.inv.settings=st;S._invCalc=null;toast("Groups saved");d.remove();render(true)}catch(x){toast("Save failed: "+(x.message||x));e.target.disabled=false}}},"Save groups"),el("button",{class:"btn",onclick:()=>d.remove()},"Cancel"))));
+  document.body.append(d)}
+function btExcel(G,perL){const today=new Date().toISOString().slice(0,10);
+  xlsxBook(({X,wb,sheet,link})=>{const H=["Rank","Product","Description","Category (POR)","Units","Sales $","Orders","On hand","Status"];
+    const S0=[["Best sellers by type"],[perL+" · ranked "+({sold:"by units",amt:"by sales $",ord:"by order lines"})[BT.by]+" · "+today],["Click a group to open its sheet."],[],["Group","Products","Units","Sales $","Order lines",""],
+      ...BT_G.map(([k,l])=>[l,G[k].length,Math.round(btSum(G[k],"sold")),Math.round(btSum(G[k],"amt")*100)/100,btSum(G[k],"ord"),"View →"]),[],["Top 5 per group"],
+      ...BT_G.slice(0,3).flatMap(([k,l])=>[[l],...G[k].slice(0,5).map(x=>["  "+x.rank+". "+x.r.n,x.r.k,Math.round(x.sold),Math.round(x.amt*100)/100,x.ord])])];
+    const ws=sheet(S0,[44,16,10,14,12,10]);BT_G.forEach(([k,l],i)=>{const sn=l.replace(/[\\\/\?\*\[\]:]/g,"-").slice(0,31);link(ws,X.utils.encode_cell({r:5+i,c:0}),sn);link(ws,X.utils.encode_cell({r:5+i,c:5}),sn)});X.utils.book_append_sheet(wb,ws,"Summary");
+    for(const [k,l] of BT_G){const s=sheet([H,...G[k].map(x=>[x.rank,x.r.k,x.r.n,x.cat||"",Math.round(x.sold*100)/100,Math.round(x.amt*100)/100,x.ord,x.r.oh,x.r.status])],[6,18,42,26,9,12,8,9,14]);s["!autofilter"]={ref:"A1:I"+Math.max(2,G[k].length+1)};X.utils.book_append_sheet(wb,s,l.replace(/[\\\/\?\*\[\]:]/g,"-").slice(0,31))}
+  },"Best sellers by type "+today+".xlsx")}
 
 /* ================= Companies directory: every company from every platform, add a company, fleet maps for added companies (v33) ================= */
 const CD_PL=[["por","Point of Rental","Customers in the Point of Rental customer list (admins and managers)"],["iconv","iConvNet (Inrico)","Companies in iConvNet, including those with no devices"],["jasper","Telus Jasper","Companies with Telus Jasper SIM cards"],["hologram","Hologram","Companies with Hologram SIM cards"],["simplex","Simplex","Companies with Simplex SIM cards"],["contacts","Contact list","Companies in the outreach contact lists (Rik's list, installed base)"],["manual","Added by hand","Companies your team added here"]];
