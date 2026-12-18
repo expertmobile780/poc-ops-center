@@ -618,6 +618,8 @@ table.ptab input:focus{border-color:var(--acc);outline:none}
 .ow-via{background:rgba(245,158,11,.14);color:#b45309;border:1px solid rgba(245,158,11,.45)}
 .ow-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;margin-top:10px}.ow-d{display:flex;flex-direction:column;gap:2px;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);color:inherit;cursor:pointer}.ow-d:hover,.ow-d.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}.ow-d span{font-size:12.5px}.ow-d small{font-size:11px;opacity:.7}
 .ow-o{font:600 11px var(--f-num,inherit);padding:2px 8px;border-radius:999px;white-space:nowrap;background:rgba(245,158,11,.14);color:#b45309}.ow-o.ow-us{background:rgba(16,185,129,.14);color:#047857}.ow-o.ow-dl{background:rgba(46,49,146,.14);color:#4f53d9}.ow-o.ow-own{background:rgba(107,114,128,.16);color:#4b5563}
+.pi-sug{display:flex;flex-direction:column;gap:2px;margin:-8px 0 10px;max-height:340px;overflow:auto}.pi-sug:empty{display:none}.pi-s{display:grid;grid-template-columns:160px 1fr auto;gap:10px;text-align:left;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--fg);cursor:pointer;font:inherit}.pi-s:hover{border-color:var(--acc)}
+.rv-invbar{display:flex;gap:10px;align-items:center;margin:4px 0 10px}.rv-cn{color:var(--acc);font-weight:700;text-decoration:underline}
 </style>
 <div class="app">
   <nav class="rail" id="rail" aria-label="Sections"></nav>
@@ -3155,7 +3157,7 @@ VIEWS.products=v=>{
   v.append(secH("Products & inventory","Point of Rental sales, best sellers, Min / Max and what to order. Admins and managers only.",el("button",{class:"btn sm pri",title:"Download the full Min / Max workbook (like Product_Min_Max.xlsx)",onclick:()=>invReport()},icon("dl"),"Excel report"),el("button",{class:"btn sm",onclick:()=>{S.invTab="files";render()}},icon("upload"),"Upload / files")));
   const body=el("div");v.append(body);
   if(!S.inv||!S.avail){body.append(loaderNode("Loading products…"));Promise.all([invLoad(),availLoad().catch(()=>{S.avail={}})]).then(()=>render(true)).catch(e=>body.replaceChildren(el("p",{class:"diff",text:"Could not load products: "+(e.message||e)+". If this says permission denied, publish the new firestore.rules."})));return}
-  const tabs=[["overview","Overview"],["summary","Summary"],["monthly","Month by month"],["yearly","Year by year"],["best","Best sellers"],["bytype","Best by type"],["order","What to order"],["minmax","Min / Max"],["rental","Rental fleet"],["stock","All inventory"],["files","Files"],["settings","Settings"]];
+  const tabs=[["overview","Overview"],["summary","Summary"],["monthly","Month by month"],["yearly","Year by year"],["best","Best sellers"],["bytype","Best by type"],["invoices","Invoices"],["order","What to order"],["minmax","Min / Max"],["rental","Rental fleet"],["stock","All inventory"],["files","Files"],["settings","Settings"]];
   body.append(el("div",{class:"seg invtabs"},tabs.map(([k,l])=>el("button",{class:S.invTab===k?"on":"",onclick:()=>{S.invTab=k;render(true)}},l))));
   const meta=S.inv.meta;
   if(!meta&&!["files","settings","rental","stock"].includes(S.invTab)){body.append(el("div",{class:"card mt"},el("h3",{text:"No product data yet"}),el("p",{text:"Open Files and upload the Point of Rental exports: Sales lines, Contracts and Item master (required), plus PO headers, PO lines and Vendors for real lead times."}),el("button",{class:"btn pri",onclick:()=>{S.invTab="files";render(true)}},icon("upload"),"Upload files")));return}
@@ -3322,7 +3324,7 @@ function invItem(r){const M=invMonths().map(m=>m.ym).slice(-12);const d=el("div"
   d.append(el("div",{class:"card invpop"},el("div",{class:"filters",style:"margin:0 0 6px"},el("h3",{style:"flex:1;margin:0",text:r.n}),el("button",{class:"ibtn","aria-label":"Close",onclick:()=>d.remove()},icon("x"))),
     el("p",{class:"hint",text:`${r.k} · ${r.v||"no vendor"} · type ${r.t||"—"}${r.ls?" · last sale "+r.ls:""}`}),
     el("div",{class:"kpis mt",style:"grid-template-columns:repeat(4,minmax(0,1fr))"},[["On hand",r.oh],["On order",r.oo],["MIN",r.min],["MAX",r.max]].map(([l,x])=>el("div",{class:"kpi",style:"cursor:default"},el("div",{class:"lab",text:l}),el("div",{class:"val",text:fmt(x)})))),
-    el("p",{class:"mt"},pill(r.status,PSTAT[r.status])," ",pill(r.pat,"p-acc"),r.order?el("b",{text:`  Order ${fmt(r.order)}${r.val!=null?" ("+money(r.val)+")":""}`}):null),
+    el("p",{class:"mt"},el("button",{class:"btn sm pri",style:"float:right",onclick:()=>piDrawer(r.k,r.n)},icon("products"),"Invoices for this product"),pill(r.status,PSTAT[r.status])," ",pill(r.pat,"p-acc"),r.order?el("b",{text:`  Order ${fmt(r.order)}${r.val!=null?" ("+money(r.val)+")":""}`}):null),
     colChart(M.map(ym=>({label:mon(ym),v:r.m&&r.m[ym]?r.m[ym][0]:0})),{h:160}),
     el("p",{class:"hint",text:`Sold ${fmt(r.sold)} in the window (${money(r.amt)}, ${fmt(r.ord)} orders, ${fmt(r.wks)} weeks with sales) · lead time ${fmt(Math.round(r.ltU))} days (${r.lts?r.lts+" PO history":"default"}) · safety stock ${fmt(Math.round(r.ss))}${r.c!=null?" · unit cost "+money(r.c):""}`})));
   document.body.append(d)}
@@ -5128,6 +5130,92 @@ async function prImport(file){const X=await loadXLSX().catch(e=>{toast(e.message
   PR.draft=L;PR.edit=true;render(true)}catch(e){toast((e&&e.message)||String(e))}}
 
 
+/* ================= Products → Invoices: every Point of Rental contract / invoice line, by product (v48) ================= */
+const PI={key:"",q:"",type:"all",per:"365",st:"all"};
+const PI_T={S:"Sale",R:"Rental",V:"Rental",F:"Fee",D:"Damage",T:"Tax",L:"Labour",M:"Misc"};
+const piKey=l=>String(l.it.key||l.it.num||"").replace(/#\d+$/,"").toUpperCase();
+function piIndex(){const P=OR.por;if(!P)return null;if(OR._pidx&&OR._pidx.src===P)return OR._pidx;const m=new Map();for(const l of P.lines){const k=piKey(l);if(!k)continue;(m.get(k)||m.set(k,[]).get(k)).push(l)}OR._pidx={src:P,m};return OR._pidx}
+const piCust=c=>{const cu=OR.cust&&OR.cust.byNum.get(c.cus);return cu&&cu.name?cu.name:(c.cus?"Customer #"+c.cus:"—")};
+const piQuote=c=>/^q/i.test(String(c.id||""));
+const piOpen=c=>(c.st||"")[0]!=="C"&&!c.close;
+const piStat=c=>piQuote(c)?"Quote":piOpen(c)?"Open":"Closed";
+function piDetail(l,back){const c=l.c;orInvoiceDetail(c,{name:piCust(c)},back||closeDrawer)}
+INV_TABS.invoices=b=>{const rr=()=>render(true);
+  if(!OR.por&&!OR.porErr){b.append(loaderNode("Loading Point of Rental contracts and invoices…"));Promise.all([orPor().catch(()=>{}),orCust().catch(()=>{})]).then(()=>{if(S.view==="products"&&S.invTab==="invoices")rr()});return}
+  if(!OR.por){b.append(el("div",{class:"card mt"},el("h3",{text:"Contracts not loaded"}),el("p",{class:"hint",text:OR.porErr||"Upload the Point of Rental Sales lines, Contracts and Item master files in Products → Files."})));return}
+  if(!OR.cust&&!OR.custP)orCust().then(()=>{if(S.view==="products"&&S.invTab==="invoices")rr()}).catch(()=>{});
+  const X=piIndex();const names=new Map();for(const r of (S.inv&&S.inv.items)||[])names.set(String(r[0]).toUpperCase(),r[1]);try{for(const r of calcRows())if(!names.has(r.k))names.set(r.k,r.n)}catch(e){}
+  const since=PI.per==="all"?"":new Date(Date.now()-(+PI.per)*864e5).toISOString().slice(0,10);
+  const keep=l=>(!since||(l.d||"")>=since)&&(PI.type==="all"||(PI.type==="S"?l.t==="S":PI.type==="R"?(l.t==="R"||l.t==="V"):!["S","R","V"].includes(l.t)))&&(PI.st==="quote"?piQuote(l.c):!piQuote(l.c)&&(PI.st==="all"||(PI.st==="open"?piOpen(l.c):!piOpen(l.c))));
+  /* product picker */
+  const qi=el("input",{class:"inp cd-search",type:"search",id:"piSearch",placeholder:"Type a product key or name (e.g. IRC380U, T522A, battery)… then pick it",value:PI.q,autocomplete:"off"});
+  const sug=el("div",{class:"pi-sug"});
+  const showSug=()=>{const q=qi.value.trim().toLowerCase();sug.textContent="";if(q.length<2)return;const hits=[];for(const [k,ls] of X.m){const n=names.get(k)||ls[0].it.name||"";if((k+" "+n).toLowerCase().includes(q))hits.push([k,n,ls.length])}
+    hits.sort((a,b)=>(b[0].toLowerCase().startsWith(q)?1:0)-(a[0].toLowerCase().startsWith(q)?1:0)||b[2]-a[2]);
+    sug.append(...hits.slice(0,12).map(([k,n,c])=>el("button",{class:"pi-s",onclick:()=>{PI.key=k;PI.q=k;rr()}},el("b",{text:k}),el("span",{text:n}),el("span",{class:"hint",text:fmt(c)+" lines"}))),hits.length?el("button",{class:"pi-s",onclick:()=>{PI.key="";PI.q=qi.value;rr()}},el("span",{class:"hint",text:"Search all invoice lines for “"+qi.value+"”"})):el("p",{class:"hint",text:"No product with invoices matches."}))};
+  qi.addEventListener("input",showSug);qi.addEventListener("keydown",e=>{if(e.key==="Enter"){const f=sug.querySelector(".pi-s");if(f)f.click()}else if(e.key==="Escape"){qi.value="";PI.key="";PI.q="";rr()}});
+  b.append(el("div",{class:"cd-sbar mt"},icon("products"),qi,(PI.key||PI.q)?el("button",{class:"btn sm",onclick:()=>{PI.key="";PI.q="";rr()}},"Clear"):null),sug);
+  b.append(el("div",{class:"filters"},el("select",{onchange:e=>{PI.per=e.target.value;rr()}},[["30","Last 30 days"],["90","Last 90 days"],["365","Last 12 months"],["730","Last 2 years"],["all","All time"]].map(([k,l])=>el("option",{value:k,selected:PI.per===k},l))),
+    el("div",{class:"seg"},[["all","All lines"],["S","Sales"],["R","Rentals"],["o","Other"]].map(([k,l])=>el("button",{class:PI.type===k?"on":"",onclick:()=>{PI.type=k;rr()}},l))),
+    el("div",{class:"seg"},[["all","Invoices + open contracts"],["open","Open contracts"],["closed","Closed invoices"],["quote","Quotes"]].map(([k,l])=>el("button",{class:PI.st===k?"on":"",onclick:()=>{PI.st=k;rr()}},l)))));
+  let L;const qq=PI.q.trim().toLowerCase();
+  if(PI.key)L=(X.m.get(PI.key)||[]).filter(keep);
+  else if(qq)L=OR.por.lines.filter(l=>keep(l)&&(piKey(l)+" "+(l.desc||l.it.name)+" "+l.c.id+" "+piCust(l.c)).toLowerCase().includes(qq));
+  else L=OR.por.lines.filter(keep);
+  L=[...L].sort((a,c)=>(c.d||"").localeCompare(a.d||"")||String(c.c.id).localeCompare(String(a.c.id)));
+  const back=()=>{closeDrawer()};const amt=L.reduce((a,l)=>a+(l.p||0),0),units=L.reduce((a,l)=>a+(l.q||0),0),cons=new Set(L.map(l=>l.c.id)),custs=new Map();for(const l of L){const k=l.c.cus||"?";const x=custs.get(k)||{c:l.c,n:0,q:0,a:0,last:""};x.n++;x.q+=l.q||0;x.a+=l.p||0;if((l.d||"")>x.last)x.last=l.d||"";custs.set(k,x)}
+  if(PI.key){const nm=names.get(PI.key)||(L[0]&&L[0].it.name)||"";const r0=(()=>{try{return calcRows().find(r=>r.k===PI.key)}catch(e){return null}})();
+    b.append(el("div",{class:"filters mt",style:"margin-bottom:0"},el("h3",{style:"margin:0;flex:1",text:PI.key+" — "+nm}),r0?el("button",{class:"btn sm",onclick:()=>invItem(r0)},"Product details (Min / Max)"):null));
+    b.append(el("div",{class:"kpis mt"},kpi({label:"Invoices / contracts",value:cons.size,ic:"products",note:fmt(L.length)+" lines"}),kpi({label:"Units",value:Math.round(units),ic:"check",cls:"solid",note:"sold or rented in this period"}),kpi({label:"Amount",value:Math.round(amt),fmtFn:money,ic:"money",cls:"solid",note:"line amounts, before tax"}),kpi({label:"Customers",value:custs.size,ic:"companies",note:L.length?"last "+(L[0].d||"—"):"no lines in this period"})));
+    if(custs.size)b.append(el("div",{class:"card mt"},el("h3",{text:"Customers who bought this product"}),table([{l:"Customer",v:x=>piCust(x.c)},{l:"Customer #",v:x=>x.c.cus||""},{l:"Lines",num:true,v:x=>x.n},{l:"Units",num:true,v:x=>x.q},{l:"Amount",num:true,v:x=>x.a,f:x=>money(x.a)},{l:"Last",v:x=>x.last}],[...custs.values()],{sort:4,dir:-1,limit:200,onRow:x=>{PI.q=piCust(x.c);rr()}})))}
+  else b.append(el("p",{class:"hint mt",text:qq?`${fmt(L.length)} invoice lines match “${PI.q}”.`:`Latest invoice lines for all products (${fmt(L.length)} in this period). Type a product above to see only its invoices.`}));
+  const head=["Date","Contract / invoice","Status","Customer","Customer #","Item","Description","Type","Qty","Amount"];
+  const row=l=>[l.d||"",l.c.id,piStat(l.c),piCust(l.c),l.c.cus||"",l.it.key||l.it.num,l.desc||l.it.name,PI_T[l.t]||l.t,l.q,Math.round((l.p||0)*100)/100];
+  b.append(el("div",{class:"card mt"},el("div",{class:"filters",style:"margin:0 0 8px"},el("b",{class:"invcount",style:"flex:1",text:`${fmt(L.length)} lines · ${fmt(cons.size)} contracts · ${fmt(Math.round(units))} units · ${money(amt)}`}),
+      expBtn("Invoices-"+(PI.key||"all"),head,()=>L.map(row)),
+      L.length&&cons.size<=60?el("button",{class:"btn sm",onclick:async e=>{const bt=e.currentTarget;bt.disabled=true;try{const cs=[...new Map(L.map(l=>[l.c.id,l.c])).values()];await orInvoicePdf(cs,{name:PI.key?PI.key+" customers":"Invoices"},orSafe("Invoices - "+(PI.key||PI.q||"all")+" "+new Date().toISOString().slice(0,10))+".pdf")}catch(x){toast(x.message||String(x))}bt.disabled=false}},icon("dl"),"All these invoices (PDF)"):null),
+    table([{l:"Date",v:l=>l.d||""},{l:"Contract / invoice",v:l=>l.c.id,f:l=>el("b",{text:l.c.id})},{l:"Status",v:l=>piStat(l.c),f:l=>pill(piStat(l.c),{Quote:"p-idle",Open:"p-warn",Closed:"p-ok"}[piStat(l.c)])},{l:"Customer",v:l=>piCust(l.c)},
+      {l:"Item",v:l=>l.it.key||l.it.num},{l:"Description",v:l=>l.desc||l.it.name},{l:"Type",v:l=>PI_T[l.t]||l.t},{l:"Qty",num:true,v:l=>l.q},{l:"Amount",num:true,v:l=>l.p,f:l=>money(l.p)}],L,{sort:0,dir:-1,limit:500,onRow:l=>piDetail(l,back)}),
+    el("p",{class:"hint",text:"Quotes (contract numbers starting with “q”) are left out unless you pick Quotes. Click a line to open the full contract / invoice (all lines, customer, totals, PDF). Data: the Sales lines, Contracts and Item master files in Products → Files."})));
+  setTimeout(()=>{if(PI.q&&!PI.key){}},0)};
+/* product invoices drawer — opened from any product popup */
+async function piDrawer(key,name,st){key=String(key||"").replace(/#\d+$/,"").toUpperCase();st=st||"inv";document.querySelectorAll(".rv-scrim,.fmt-scrim").forEach(x=>x.remove());
+  const host=$("#drawerHost");host.textContent="";document.body.style.overflow="hidden";const body=el("div",{class:"dr-body"},loaderNode("Loading invoices…"));
+  host.append(el("div",{class:"scrim",onclick:closeDrawer}),el("div",{class:"drawer or-drawer",role:"dialog","aria-modal":"true","aria-label":"Invoices "+key},el("div",{class:"dr-h"},el("div",{style:"flex:1"},el("h2",{text:"Invoices — "+key}),el("p",{text:name||""})),el("button",{class:"ibtn",onclick:closeDrawer,"aria-label":"Close"},icon("x"))),body));
+  try{await Promise.all([orPor(),orCust().catch(()=>{})])}catch(e){body.replaceChildren(el("p",{class:"diff",text:"Could not load the Point of Rental contracts: "+(e.message||e)}));return}
+  const all=((piIndex()||{m:new Map()}).m.get(key)||[]);const pick=l=>st==="quote"?piQuote(l.c):!piQuote(l.c)&&(st==="inv"||(st==="open"?piOpen(l.c):!piOpen(l.c)));
+  const L=all.filter(pick).sort((a,c)=>(c.d||"").localeCompare(a.d||""));const cons=new Set(L.map(l=>l.c.id)),amt=L.reduce((a,l)=>a+(l.p||0),0),units=L.reduce((a,l)=>a+(l.q||0),0),custs=new Set(L.map(l=>l.c.cus));
+  const cnt=k=>new Set(all.filter(l=>k==="quote"?piQuote(l.c):!piQuote(l.c)&&(k==="inv"||(k==="open"?piOpen(l.c):!piOpen(l.c)))).map(l=>l.c.id)).size;
+  const back=()=>piDrawer(key,name,st);
+  body.replaceChildren(
+    el("div",{class:"seg",style:"margin-bottom:12px"},[["inv","All invoices & contracts"],["closed","Closed invoices"],["open","Open contracts"],["quote","Quotes"]].map(([k,l])=>el("button",{class:st===k?"on":"",onclick:()=>piDrawer(key,name,k)},l+" ("+fmt(cnt(k))+")"))),
+    el("div",{class:"kpis"},kpi({label:"Invoices / contracts",value:cons.size,ic:"products",note:fmt(L.length)+" lines"}),kpi({label:"Units",value:Math.round(units),ic:"check",cls:"solid"}),kpi({label:"Amount",value:Math.round(amt),fmtFn:money,ic:"money",cls:"solid",note:"before tax"}),kpi({label:"Customers",value:custs.size,ic:"companies"})),
+    el("div",{class:"filters mt"},el("span",{class:"hint",style:"flex:1",text:"Click a line to open the full invoice (all lines, customer, totals, PDF)."}),
+      expBtn("Invoices-"+key,["Date","Contract / invoice","Status","Customer","Customer #","Item","Description","Type","Qty","Amount"],()=>L.map(l=>[l.d||"",l.c.id,piStat(l.c),piCust(l.c),l.c.cus||"",l.it.key||l.it.num,l.desc||l.it.name,PI_T[l.t]||l.t,l.q,Math.round((l.p||0)*100)/100])),
+      el("button",{class:"btn sm",onclick:()=>{closeDrawer();PI.key=key;PI.q=key;S.invTab="invoices";if(location.hash!=="#products")location.hash="products";render(true)}},"Open in Products → Invoices")),
+    L.length?table([{l:"Date",v:l=>l.d||""},{l:"Invoice",v:l=>l.c.id,f:l=>el("b",{text:l.c.id})},{l:"Status",v:l=>piStat(l.c),f:l=>pill(piStat(l.c),{Quote:"p-idle",Open:"p-warn",Closed:"p-ok"}[piStat(l.c)])},{l:"Customer",v:l=>piCust(l.c)},{l:"Unit",v:l=>l.it.key||l.it.num},{l:"Type",v:l=>PI_T[l.t]||l.t},{l:"Qty",num:true,v:l=>l.q},{l:"Amount",num:true,v:l=>l.p,f:l=>money(l.p)}],L,{sort:0,dir:-1,limit:1000,onRow:l=>piDetail(l,back)}):el("p",{class:"hint",text:"No "+({inv:"invoices or contracts",closed:"closed invoices",open:"open contracts",quote:"quotes"})[st]+" for this product in the uploaded Point of Rental files."}))}
+function piContract(id){document.querySelectorAll(".rv-scrim,.fmt-scrim").forEach(x=>x.remove());Promise.all([orPor(),orCust().catch(()=>{})]).then(()=>{const c=OR.por.cons.get(String(id).trim());if(!c){toast("Contract "+id+" is not in the uploaded files.");return}orInvoiceDetail(c,{name:piCust(c)},closeDrawer)}).catch(e=>toast(e.message||String(e)))}
+window.pocProductInvoices=piDrawer;window.pocOpenContract=piContract;
+/* product popup (rv add-on) hooks: invoice count, all invoices for a product, open one contract */
+const piEnsure=()=>Promise.all([orPor(),orCust().catch(()=>{})]);
+function piProdLines(key){const X=piIndex();return X?(X.m.get(String(key).replace(/#\d+$/,"").toUpperCase())||[]).filter(l=>!piQuote(l.c)):[]}
+function piProdDrawer(key){const ls=[...piProdLines(key)].sort((a,c)=>(c.d||"").localeCompare(a.d||""));const host=$("#drawerHost");host.textContent="";document.body.style.overflow="hidden";
+  const name=(ls[0]&&(ls[0].it.name))||key;const cs=[...new Map(ls.map(l=>[l.c.id,l.c])).values()];const amt=ls.reduce((a,l)=>a+(l.p||0),0),units=ls.reduce((a,l)=>a+(l.q||0),0);
+  const q=el("input",{class:"inp",type:"search",placeholder:"Filter by invoice #, customer, serial…"});const box=el("div");const back=()=>piProdDrawer(key);const stat=el("span",{class:"hint"});
+  const draw=()=>{const qq=q.value.trim().toLowerCase();const L=qq?ls.filter(l=>(l.c.id+" "+piCust(l.c)+" "+(l.it.key||"")).toLowerCase().includes(qq)):ls;
+    box.replaceChildren(table([{l:"Date",v:l=>l.d||""},{l:"Invoice / contract",v:l=>l.c.id,f:l=>el("b",{text:l.c.id})},{l:"Status",v:l=>piStat(l.c),f:l=>pill(piStat(l.c),{Open:"p-warn",Closed:"p-ok"}[piStat(l.c)])},{l:"Customer",v:l=>piCust(l.c)},{l:"Item / unit",v:l=>l.it.key||l.it.num},{l:"Type",v:l=>PI_T[l.t]||l.t},{l:"Qty",num:true,v:l=>l.q},{l:"Amount",num:true,v:l=>l.p,f:l=>money(l.p)}],L,{sort:0,dir:-1,limit:1000,onRow:l=>piDetail(l,back)}))};
+  q.addEventListener("input",draw);
+  host.append(el("div",{class:"scrim",onclick:closeDrawer}),el("div",{class:"drawer or-drawer",role:"dialog","aria-modal":"true","aria-label":"Invoices for "+key},
+    el("div",{class:"dr-h"},el("div",{style:"flex:1"},el("h2",{text:"Invoices — "+name}),el("p",{text:`${key} · ${fmt(cs.length)} invoices / contracts · ${fmt(ls.length)} lines · ${fmt(Math.round(units))} units · ${money(amt)} · quotes left out`})),
+      el("button",{class:"btn sm",onclick:()=>{closeDrawer();PI.key=String(key).replace(/#\d+$/,"").toUpperCase();PI.q=PI.key;PI.per="all";S.invTab="invoices";if(location.hash!=="#products")location.hash="products";render(true)}},"Open in Invoices tab"),
+      cs.length&&cs.length<=60?el("button",{class:"btn sm pri",onclick:async e=>{const bt=e.currentTarget;bt.disabled=true;stat.textContent="Building PDF…";try{await orInvoicePdf(cs,{name:key},orSafe("Invoices - "+key)+".pdf");stat.textContent=""}catch(x){stat.textContent=x.message||String(x)}bt.disabled=false}},icon("dl"),"All invoices (PDF)"):null,
+      el("button",{class:"ibtn",onclick:closeDrawer,"aria-label":"Close"},icon("x"))),
+    el("div",{class:"dr-body"},stat,el("div",{class:"filters"},q,expBtn("Invoices-"+key,["Date","Invoice / contract","Status","Customer","Customer #","Item / unit","Type","Qty","Amount"],()=>ls.map(l=>[l.d||"",l.c.id,piStat(l.c),piCust(l.c),l.c.cus||"",l.it.key||l.it.num,PI_T[l.t]||l.t,l.q,Math.round((l.p||0)*100)/100]))),
+      ls.length?box:el("p",{class:"hint",text:"No invoices for this product in the uploaded Point of Rental files."}))));draw()}
+window.__pocInv={count:async key=>{await piEnsure();const ls=piProdLines(key);return new Set(ls.map(l=>l.c.id)).size},
+  list:async key=>{await piEnsure();piProdDrawer(key)},
+  open:async (id,key)=>{await piEnsure();const c=OR.por&&OR.por.cons.get(String(id).trim());if(!c){toast("Contract "+id+" not found in the uploaded files");return}orInvoiceDetail(c,{name:piCust(c)},key?()=>piProdDrawer(key):closeDrawer)}};
+
 /* ================= Best sellers by type: PoC radios · Two-way / DMR radios · Accessories (v46) ================= */
 const BT_G=[["poc","PoC radios","--acc"],["radio","Two-way / DMR radios","--ok"],["acc","Accessories","--acc2"],["other","Other products","--idle"]];
 const BT_L=Object.fromEntries(BT_G.map(g=>[g[0],g[1]]));
@@ -5522,20 +5610,20 @@ function openMonth(m,kind){kind=kind||'all';const {pop}=modal();pop.append(h('h3
 
 function openItem(key,focusM){const {pop}=modal();const title=h('h3',null,key);pop.append(title);const ld=loading(pop);
   data().then(D=>{ld.remove();const it=D.byKey.get(String(key).trim().toUpperCase());if(!it){pop.append(h('div',{class:'rv-note'},'No sales lines found for '+key+'.'));return}
-    title.textContent=it.name||it.key;pop.append(h('div',{class:'rv-sub'},it.key+' · item # '+it.num+(it.kids?' · includes its '+it.kids+' numbered units ('+it.key+'#1, #2 …)':'')+' · by contract close date (same as the revenue report)'));
+    title.textContent=it.name||it.key;{const ids=new Set([...(it.lines||[]),...(it.openL||[])].map(l=>String(l.c)).filter(c=>c&&!/^q/i.test(c)));pop.append(h('div',{class:'rv-invbar'},h('button',{class:'btn sm pri',onclick:()=>{if(window.pocProductInvoices)window.pocProductInvoices(it.key,it.name)}},'Invoices ('+ids.size+')'),h('span',{class:'rv-note'},'Every invoice and contract with this product — click one to open it.')))}pop.append(h('div',{class:'rv-sub'},it.key+' · item # '+it.num+(it.kids?' · includes its '+it.kids+' numbered units ('+it.key+'#1, #2 …)':'')+' · by contract close date (same as the revenue report)'));
     const ks=D.keys;const t=ks.reduce((a,k)=>{const v=it.m[k];if(v){a.u+=v.u;a.s+=v.s+v.a;a.ru+=v.ru;a.r+=v.r;a.n+=v.n}return a},{u:0,s:0,ru:0,r:0,n:0});
     const rental=t.r>0&&t.r>=t.s;
     pop.append(kpis(rental?[['Times rented',num(t.ru)],['Rental $',money(t.r)],['Units sold',num(t.u)],['Sale $',money(t.s)]]:[['Units sold',num(t.u)],['Sale $',money(t.s)],['Times rented',num(t.ru)],['Rental $',money(t.r)]]));
     const detail=h('div');let selM=focusM||null;
     const showMonth=m=>{selM=m;const ls=it.lines.filter(l=>l.m===m).sort((a,b)=>a.close<b.close?-1:1);
-      detail.replaceChildren(h('div',{class:'rv-h4'},mLabel(m)+' — '+ls.length+' line'+(ls.length===1?'':'s')),ls.length?table([...(it.kids?[{l:'Unit',f:l=>l.unit||it.key}]:[]),{l:'Contract',f:l=>l.c},{l:'Opened',f:l=>l.open},{l:'Closed',f:l=>l.close},{l:'Customer',f:l=>custLabel(l.cus)},{l:'Type',f:l=>({RR:'Rental',RX:'Rental',R:'Rental',S:'Sale',SS:'Sale',SA:'Asset sale'}[l.t]||l.t)},{l:'Qty',n:1,f:l=>num(l.q)},{l:'$',n:1,f:l=>money(l.p)}],ls,l=>openCustomer(l.cus)):h('div',{class:'rv-note'},'Nothing in this month.'));
+      detail.replaceChildren(h('div',{class:'rv-h4'},mLabel(m)+' — '+ls.length+' line'+(ls.length===1?'':'s')),ls.length?table([...(it.kids?[{l:'Unit',f:l=>l.unit||it.key}]:[]),{l:'Contract',f:l=>h('a',{href:'#',class:'rv-cn',title:'Open this invoice',onclick:e=>{e.preventDefault();e.stopPropagation();if(window.pocOpenContract)window.pocOpenContract(l.c)}},l.c)},{l:'Opened',f:l=>l.open},{l:'Closed',f:l=>l.close},{l:'Customer',f:l=>custLabel(l.cus)},{l:'Type',f:l=>({RR:'Rental',RX:'Rental',R:'Rental',S:'Sale',SS:'Sale',SA:'Asset sale'}[l.t]||l.t)},{l:'Qty',n:1,f:l=>num(l.q)},{l:'$',n:1,f:l=>money(l.p)}],ls,l=>openCustomer(l.cus)):h('div',{class:'rv-note'},'Nothing in this month.'));
       [...mt.querySelectorAll('tbody tr')].forEach((tr,i)=>tr.classList.toggle('sel',ks[i]===m));detail.scrollIntoView({block:'nearest',behavior:'smooth'})};
     const series=rental?[{n:'Times rented',c:COL.r,v:k=>(it.m[k]||{}).ru}]:[{n:'Units sold',c:COL.u,v:k=>(it.m[k]||{}).u}];
     pop.append(h('div',{class:'rv-h4'},(rental?'Times rented':'Units sold')+' every month — click a bar or a row'),legend(series),chart(ks,series,showMonth,{units:1,h:210}));
     const mt=table([{l:'Month',f:k=>mLabel(k)},{l:'Units sold',n:1,f:k=>num((it.m[k]||{}).u||0)},{l:'Sale $',n:1,f:k=>money(((it.m[k]||{}).s||0)+((it.m[k]||{}).a||0))},{l:'Times rented',n:1,f:k=>num((it.m[k]||{}).ru||0)},{l:'Rental $',n:1,f:k=>money((it.m[k]||{}).r||0)},{l:'Lines',n:1,f:k=>num((it.m[k]||{}).n||0)}],ks,k=>showMonth(k),k=>k===selM);
     pop.append(mt,detail);
     const ol=(it.openL||[]).slice().sort((a,b)=>a.open<b.open?1:-1);
-    if(ol.length)pop.append(h('div',{class:'rv-h4'},'Who has it now — contracts not closed yet ('+ol.length+' line'+(ol.length===1?'':'s')+', counted in revenue once closed). Click a row for the customer.'),table([...(it.kids?[{l:'Unit',f:l=>l.unit||it.key}]:[]),{l:'Status',f:l=>stName(l.st)},{l:'Customer',f:l=>custLabel(l.cus)},{l:'Phone',f:l=>(custBy(l.cus)||{}).phone||''},{l:'Contract',f:l=>l.c},{l:'Opened',f:l=>l.open},{l:'Type',f:l=>({RR:'Rental',RX:'Rental',R:'Rental',S:'Sale',SS:'Sale',SA:'Asset sale'}[l.t]||l.t)},{l:'Qty',n:1,f:l=>num(l.q)},{l:'$',n:1,f:l=>money(l.p)}],ol,l=>openCustomer(l.cus)));
+    if(ol.length)pop.append(h('div',{class:'rv-h4'},'Who has it now — contracts not closed yet ('+ol.length+' line'+(ol.length===1?'':'s')+', counted in revenue once closed). Click a row for the customer.'),table([...(it.kids?[{l:'Unit',f:l=>l.unit||it.key}]:[]),{l:'Status',f:l=>stName(l.st)},{l:'Customer',f:l=>custLabel(l.cus)},{l:'Phone',f:l=>(custBy(l.cus)||{}).phone||''},{l:'Contract',f:l=>h('a',{href:'#',class:'rv-cn',title:'Open this invoice',onclick:e=>{e.preventDefault();e.stopPropagation();if(window.pocOpenContract)window.pocOpenContract(l.c)}},l.c)},{l:'Opened',f:l=>l.open},{l:'Type',f:l=>({RR:'Rental',RX:'Rental',R:'Rental',S:'Sale',SS:'Sale',SA:'Asset sale'}[l.t]||l.t)},{l:'Qty',n:1,f:l=>num(l.q)},{l:'$',n:1,f:l=>money(l.p)}],ol,l=>openCustomer(l.cus)));
     else if(!t.n)pop.append(h('div',{class:'rv-note'},'No sales or rental lines for this item in the uploaded files.'));
     if(selM)showMonth(selM);
   }).catch(e=>{ld.remove();fail(pop,e)})}
@@ -5683,7 +5771,7 @@ function openCustomer(n){n=cn(n);const {pop}=modal();const title=h('h3',null,'Cu
     pop.append(h('div',{class:'rv-sub'},'Point of Rental customer #'+n+(c?'':' · not in the uploaded customer list (Products → Files)')));
     if(c){const phs=[c.phone,c.phone2].filter(Boolean);const ck=kpis([['Last active',c.last||'—'],['Contact',c.contact||'—'],['Phone',phs.length?h('span',null,phs.flatMap((p,i)=>[i?' / ':null,h('a',{href:'tel:'+p.replace(/[^\d+]/g,'')},p)])):'—'],['Email',c.email?h('span',null,c.email.split(', ').flatMap((e,i)=>[i?', ':null,h('a',{href:'mailto:'+e},e)])):'—'],['Address',c.addr||'—']]);ck.classList.add('rv-cc');pop.append(ck)}
     if(a){pop.append(kpis([['Rental $ (closed)',money(a.r)],['Sales $ (closed)',money(a.s+a.a)],['Contracts closed',num(a.cons.size)],['Last closed',a.last||'—']]));
-      const sec=(t,ls)=>{if(!ls.length)return;pop.append(h('div',{class:'rv-h4'},t+' — '+num(ls.reduce((x,l)=>x+l.q,0))+' units on '+new Set(ls.map(l=>l.c)).size+' contract(s)'),table([{l:'Product',f:l=>l.it?l.it.key:''},{l:'Description',f:l=>l.it?l.it.name:''},{l:'Unit',f:l=>l.unit||''},{l:'Qty',n:1,f:l=>num(l.q)},{l:'Contract',f:l=>l.c},{l:'Out since',f:l=>l.open},{l:'$ so far',n:1,f:l=>money(l.p)}],ls.slice().sort((x,y)=>x.open<y.open?-1:1),l=>l.it&&openItem(l.it.key)))};
+      const sec=(t,ls)=>{if(!ls.length)return;pop.append(h('div',{class:'rv-h4'},t+' — '+num(ls.reduce((x,l)=>x+l.q,0))+' units on '+new Set(ls.map(l=>l.c)).size+' contract(s)'),table([{l:'Product',f:l=>l.it?l.it.key:''},{l:'Description',f:l=>l.it?l.it.name:''},{l:'Unit',f:l=>l.unit||''},{l:'Qty',n:1,f:l=>num(l.q)},{l:'Contract',f:l=>h('a',{href:'#',class:'rv-cn',title:'Open this invoice',onclick:e=>{e.preventDefault();e.stopPropagation();if(window.pocOpenContract)window.pocOpenContract(l.c)}},l.c)},{l:'Out since',f:l=>l.open},{l:'$ so far',n:1,f:l=>money(l.p)}],ls.slice().sort((x,y)=>x.open<y.open?-1:1),l=>l.it&&openItem(l.it.key)))};
       sec('On rent now',a.onrent);sec('Reserved',a.res);sec('Other open lines (sales not closed yet)',a.openS);
       if(!a.onrent.length&&!a.res.length)pop.append(h('div',{class:'rv-note'},'Nothing on rent right now.'))}
     else pop.append(h('div',{class:'rv-note'},'No contracts for this customer in the uploaded files.'))
